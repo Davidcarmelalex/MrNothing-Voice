@@ -1,6 +1,6 @@
 # Twring gateway
 
-The Twring server: one Node.js process (Fastify, TypeScript) that runs calls, voice, rings, chats, accounts and invites. Production is `api.twring.com`.
+The Twring server: one Node.js process (Fastify, TypeScript) that runs calls, voice, rings, chats, accounts and sign-up (a place under a live daily limit on hosted Twring). Production is `api.twring.com`.
 
 ## What lives where
 

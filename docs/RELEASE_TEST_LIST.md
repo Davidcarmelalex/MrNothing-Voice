@@ -48,6 +48,9 @@ If any of these three fails, the fix is to hold `startAudioSession` until CallKi
 
 ## Accounts
 
+- [ ] Join with a new email: the code arrives, a wrong code is refused, send-again waits, and the person lands in the app.
+- [ ] With the daily limit set to 0, a new person sees the full screen, it re-asks when the app comes to the front, and they get in after the limit is raised. A person who already joined is never shown it.
+- [ ] A reviewer test login is always in. Self-host needs no sign-up.
 - [ ] Sign in with Google.
 - [ ] Sign in with Apple (iPhone).
 - [ ] Sign out. The ring and chats stop for that account on this phone.
