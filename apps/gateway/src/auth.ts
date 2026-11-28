@@ -297,7 +297,6 @@ export interface RequestAuth {
  * with its one-time pairing code (ADR-023). Its relay socket is an HTTP upgrade, not a route.
  */
 export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
-  '/v1/waitlist',
   // The join page asks whether today's places are taken (ADR-051), hosted only.
   '/v1/signup/status',
   '/v1/connectors/claim',

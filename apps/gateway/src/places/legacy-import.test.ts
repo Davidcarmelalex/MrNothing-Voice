@@ -19,7 +19,10 @@ afterEach(async () => {
 
 function service() {
   const places = new JsonFileCollection(join(dir, 'places.json'), placeRecordSchema);
-  return { places, service: createPlaceService({ places, limit: { read: async () => 0 } }) };
+  return {
+    places,
+    service: createPlaceService({ places, limit: { read: () => Promise.resolve(0) } }),
+  };
 }
 
 it('imports members, redemptions and the waitlist once, before anyone is gated', async () => {

@@ -111,7 +111,6 @@ const SELFHOST_FORBIDDEN = [
   'FCM_SERVICE_ACCOUNT_FILE',
   'APNS_KEY_FILE',
   'RESEND_API_KEY',
-  'INVITE_FROM',
   'WAITLIST_NOTIFY_TO',
   'WAITLIST_NOTIFY_FROM',
 ] as const;
@@ -179,18 +178,11 @@ export const gatewayEnvSchema = z
   .object({
     CORD_ENV: twringEnvironmentSchema.default('development'),
     CORD_RELEASE: z.string().default('dev'),
-    /** Optional JSON membership file; unset leaves the invite gate off. */
+    /** The old member list, read once to give those people places (ADR-051). Deleted in Part F. */
     BETA_MEMBERS_FILE: z.string().min(1).optional(),
     TWRING_DOWNLOAD_URL: z.url().optional(),
     /** The public TestFlight link sent in iPhone invites (wave 1). */
     TWRING_TESTFLIGHT_URL: z.url().optional(),
-    /** Sender of invite emails to people (default WAITLIST_NOTIFY_FROM). */
-    INVITE_FROM: z.string().min(3).max(200).optional(),
-    /**
-     * People let in each UTC day without the owner approving: app sign-ins get in at once, and
-     * website requests get their code by email (each up to this many a day). 0 turns it off.
-     */
-    AUTO_ADMIT_PER_DAY: z.coerce.number().int().min(0).max(1000).default(0),
     /** New people per UTC day when signup-limit.json is missing or invalid: off or a number (ADR-051). */
     SIGNUP_DAILY_LIMIT: z
       .string()
@@ -401,7 +393,7 @@ export const gatewayEnvSchema = z
      * are refused with `service_busy`; calls in progress finish. 80% sends the owner an alert.
      */
     SERVICE_DAILY_CALL_SECONDS: z.coerce.number().int().min(0).max(10_000_000).default(0),
-    /** Where service alerts go (needs RESEND_API_KEY and WAITLIST_NOTIFY_FROM). */
+    /** Where service alerts go (needs RESEND_API_KEY and EMAIL_FROM). */
     OWNER_ALERT_TO: z.email().optional(),
 
     /** Who runs this Twring, as printed on the public /privacy and /account-deletion pages. */
@@ -804,12 +796,13 @@ export const gatewayEnvSchema = z
     }
     if (
       env.OWNER_ALERT_TO !== undefined &&
-      (env.RESEND_API_KEY === undefined || env.WAITLIST_NOTIFY_FROM === undefined)
+      (env.RESEND_API_KEY === undefined ||
+        (env.EMAIL_FROM ?? env.WAITLIST_NOTIFY_FROM) === undefined)
     ) {
       ctx.addIssue({
         code: 'custom',
         path: ['OWNER_ALERT_TO'],
-        message: 'needs RESEND_API_KEY and WAITLIST_NOTIFY_FROM, or the alerts can never send',
+        message: 'needs RESEND_API_KEY and EMAIL_FROM, or the alerts can never send',
       });
     }
     if (

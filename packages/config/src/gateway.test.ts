@@ -216,7 +216,7 @@ describe('loadGatewayEnv', () => {
 
   it('refuses an owner alert address that could never send (no Resend settings)', () => {
     expect(() => loadGatewayEnv({ OWNER_ALERT_TO: 'alerts@example.com' })).toThrow(
-      /OWNER_ALERT_TO: needs RESEND_API_KEY and WAITLIST_NOTIFY_FROM/,
+      /OWNER_ALERT_TO: needs RESEND_API_KEY and EMAIL_FROM/,
     );
     expect(
       loadGatewayEnv({
@@ -309,7 +309,6 @@ describe('loadGatewayEnv', () => {
       APNS_ENV: 'production',
       APPLE_SIGNIN_CLIENT_ID: 'com.twring.app',
       SERVICE_DAILY_CALL_SECONDS: 0,
-      AUTO_ADMIT_PER_DAY: 0,
       CORD_DATA_DIR: './data',
       CORD_CREDENTIALS_KEY_VERSION: 1,
     });
@@ -1082,7 +1081,6 @@ describe('loadGatewayEnv self-hosted mode', () => {
     ['FCM_SERVICE_ACCOUNT_FILE', '/f.json'],
     ['APNS_KEY_FILE', '/a.p8'],
     ['RESEND_API_KEY', 're_fake'],
-    ['INVITE_FROM', 'Twring <i@example.com>'],
     ['WAITLIST_NOTIFY_TO', 'o@example.com'],
     ['WAITLIST_NOTIFY_FROM', 'Twring <w@example.com>'],
   ])('forbids %s and names it', (key, value) => {
