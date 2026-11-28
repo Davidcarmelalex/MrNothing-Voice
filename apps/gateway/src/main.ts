@@ -610,6 +610,17 @@ if (missingNotifyVars.length > 0 && missingNotifyVars.length < notifyVars.length
 }
 // Hosted Twring keeps places for new people (ADR-051); a self-hosted server has none.
 const placesEnabled = env.PLACES_ENABLED && selfhost === undefined;
+if (
+  !placesEnabled &&
+  selfhost === undefined &&
+  env.AUTH_MODE === 'supabase' &&
+  env.CORD_ENV === 'production'
+) {
+  notifyLog.warn(
+    { event: 'places_disabled_in_production' },
+    'PLACES_ENABLED is off: every signed-in person can use this hosted server',
+  );
+}
 const placesCollection = new JsonFileCollection(
   join(env.CORD_DATA_DIR, 'places.json'),
   placeRecordSchema,
@@ -940,6 +951,7 @@ const adminServer = selfhost?.adminServer(pairings);
 try {
   // Before the server listens, so no request is gated before the old members have places. A
   // corrupt old file stops startup rather than silently locking people out.
+  // placesCollection is shared with buildApp on purpose: one instance, one write lock.
   if (placesEnabled) {
     await bootstrapPlaces({
       placesFile: join(env.CORD_DATA_DIR, 'places.json'),

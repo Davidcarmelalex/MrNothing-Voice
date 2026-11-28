@@ -168,6 +168,11 @@ export function apiErrorCopy(
         message: "That code isn't valid. Check it, or ask for a new one.",
         retryable: false,
       });
+    case 'invites_ended':
+      return withDetail({
+        message: 'Invite codes have ended. Close and reopen Twring to join.',
+        retryable: false,
+      });
     case 'daily_limit_reached':
       return withDetail({ message: dailyLimitMessage(error.resetsAt), retryable: false });
     case 'service_busy':
