@@ -1,11 +1,11 @@
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 
-import { createRequestAuth, type ProfileResolver, type UserResolver } from '../auth';
+import { AuthError, createRequestAuth, type ProfileResolver, type UserResolver } from '../auth';
 import { FixedWindowLimiter } from '../rate-limit';
 import { MemoryCollection } from '../store/collection';
 import { createPlaceService, type PlaceRecord } from './places';
-import { placesGate, registerPlaceRoutes } from './routes';
+import { placeCors, placesGate, registerPlaceRoutes } from './routes';
 
 const userFor: UserResolver = (request) => String(request.headers['x-test-user'] ?? 'u0');
 const profileFor: ProfileResolver = (request) => {
@@ -13,7 +13,7 @@ const profileFor: ProfileResolver = (request) => {
   return typeof email === 'string' ? { email } : {};
 };
 
-function build(options: { limit: number | null }) {
+function build(options: { limit: number | null; statusLimiter?: FixedWindowLimiter }) {
   const places = new MemoryCollection<PlaceRecord>();
   const service = createPlaceService({
     places,
@@ -21,12 +21,13 @@ function build(options: { limit: number | null }) {
     now: () => new Date('2026-11-29T10:00:00.000Z'),
   });
   const app = Fastify();
+  app.addHook('onRequest', placeCors(['https://twring.com']));
   app.addHook('onRequest', placesGate({ service, profileFor, userFor }));
   registerPlaceRoutes(app, {
     service,
     profileFor,
     userFor,
-    siteOrigins: ['https://twring.com'],
+    ...(options.statusLimiter && { statusLimiter: options.statusLimiter }),
     userLimiter: new FixedWindowLimiter(30, 60 * 60_000),
   });
   app.get('/v1/agents', () => ({ ok: true }));
@@ -155,12 +156,96 @@ describe('place routes', () => {
   });
 
   it('the auth hook lets OPTIONS through without a token', async () => {
-    const auth = createRequestAuth(() => Promise.reject(new Error('no token')));
+    const auth = createRequestAuth(() =>
+      Promise.reject(new AuthError(401, 'auth_required', 'Sign in.')),
+    );
     const app = Fastify();
     app.addHook('onRequest', (request, reply) => auth.hook(request, reply));
     app.options('/v1/anything', (_request, reply) => reply.code(204).send());
     app.get('/v1/anything', () => ({ ok: true }));
     expect((await app.inject({ method: 'OPTIONS', url: '/v1/anything' })).statusCode).toBe(204);
-    expect((await app.inject({ method: 'GET', url: '/v1/anything' })).statusCode).not.toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/v1/anything' })).statusCode).toBe(401);
+  });
+
+  it('429 on /v1/me/access and /v1/signup/status carries CORS for the site', async () => {
+    const access = build({ limit: 200 });
+    const headers = { ...as('u1'), origin: 'https://twring.com' };
+    for (let i = 0; i < 30; i += 1) {
+      await access.app.inject({ method: 'GET', url: '/v1/me/access', headers });
+    }
+    const limited = await access.app.inject({ method: 'GET', url: '/v1/me/access', headers });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['access-control-allow-origin']).toBe('https://twring.com');
+    const status = build({ limit: 5, statusLimiter: new FixedWindowLimiter(1, 60_000) });
+    const site = { origin: 'https://twring.com' };
+    await status.app.inject({ method: 'GET', url: '/v1/signup/status', headers: site });
+    const res = await status.app.inject({ method: 'GET', url: '/v1/signup/status', headers: site });
+    expect(res.statusCode).toBe(429);
+    expect(res.headers['access-control-allow-origin']).toBe('https://twring.com');
+  });
+
+  it('OPTIONS /v1/signup/status: 204 for the site, no allow-origin for another origin', async () => {
+    const { app } = build({ limit: 200 });
+    const site = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/signup/status',
+      headers: { origin: 'https://twring.com' },
+    });
+    expect(site.statusCode).toBe(204);
+    expect(site.headers['access-control-allow-origin']).toBe('https://twring.com');
+    expect(site.headers['access-control-allow-methods']).toBe('GET');
+    const other = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/signup/status',
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(other.statusCode).toBe(204);
+    expect(other.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  describe('CORS on a 401 from the auth hook', () => {
+    function withAuth() {
+      const auth = createRequestAuth(() =>
+        Promise.reject(new AuthError(401, 'auth_required', 'Sign in.')),
+      );
+      const { service } = build({ limit: 200 });
+      const app = Fastify();
+      app.addHook('onRequest', placeCors(['https://twring.com']));
+      app.addHook('onRequest', (request, reply) => auth.hook(request, reply));
+      registerPlaceRoutes(app, { service, profileFor: auth.profileFor, userFor: auth.userFor });
+      return app;
+    }
+    it('a 401 to an allowed origin carries allow-origin, vary, and no credentials header', async () => {
+      const res = await withAuth().inject({
+        method: 'GET',
+        url: '/v1/me/access',
+        headers: { origin: 'https://twring.com' },
+      });
+      expect(res.statusCode).toBe(401);
+      expect(res.headers['access-control-allow-origin']).toBe('https://twring.com');
+      expect(res.headers['access-control-allow-credentials']).toBeUndefined();
+      expect(res.headers.vary).toContain('Origin');
+    });
+    it('a 401 to another origin has no allow-origin but still varies on Origin', async () => {
+      const res = await withAuth().inject({
+        method: 'GET',
+        url: '/v1/me/access',
+        headers: { origin: 'https://evil.example' },
+      });
+      expect(res.statusCode).toBe(401);
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+      expect(res.headers.vary).toContain('Origin');
+    });
+    it('appends Origin to an existing vary value', async () => {
+      const app = Fastify();
+      app.addHook('onRequest', (_request, reply, done) => {
+        void reply.header('vary', 'Accept-Encoding');
+        done();
+      });
+      app.addHook('onRequest', placeCors(['https://twring.com']));
+      app.get('/v1/me/access', () => ({}));
+      const res = await app.inject({ method: 'GET', url: '/v1/me/access' });
+      expect(res.headers.vary).toBe('Accept-Encoding, Origin');
+    });
   });
 });

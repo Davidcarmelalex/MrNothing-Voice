@@ -36,7 +36,7 @@ export async function bootstrapPlaces(options: {
   betaMembersFile?: string;
   service: PlaceService;
   log: { info(o: object, m: string): void; warn(o: object, m: string): void };
-}): Promise<{ imported: number } | { skipped: true }> {
+}): Promise<{ imported: number; skippedInvalid: number } | { skipped: true }> {
   try {
     await access(options.placesFile);
     return { skipped: true };
@@ -47,7 +47,11 @@ export async function bootstrapPlaces(options: {
   const redeemed =
     (await readList(join(options.dataDir, 'invite-redemptions.json'), emailsOf)) ?? [];
   const waiting = (await readList(join(options.dataDir, 'waitlist.json'), emailsOf)) ?? [];
-  const imported = await options.service.importMigrated([...members, ...redeemed, ...waiting]);
+  const { added: imported, skipped: skippedInvalid } = await options.service.importMigrated([
+    ...members,
+    ...redeemed,
+    ...waiting,
+  ]);
   options.log.info(
     {
       event: 'places_imported',
@@ -55,8 +59,9 @@ export async function bootstrapPlaces(options: {
       redeemed: redeemed.length,
       waiting: waiting.length,
       imported,
+      skipped: skippedInvalid,
     },
     'places imported from the invite system',
   );
-  return { imported };
+  return { imported, skippedInvalid };
 }

@@ -197,7 +197,10 @@ export const gatewayEnvSchema = z
       }),
     /** Hosted Twring: only people with a place may use /v1 (places.json). Self-hosted leaves it off. */
     PLACES_ENABLED: envBoolean.default(false),
-    /** Sender of every email Twring sends: alerts, the no-agent reminder and the feedback digest (default WAITLIST_NOTIFY_FROM). */
+    /**
+     * Sender of every email Twring sends: alerts, the no-agent reminder and the feedback digest
+     * (default WAITLIST_NOTIFY_FROM).
+     */
     EMAIL_FROM: z.string().min(3).max(200).optional(),
     HOST: z.string().default('0.0.0.0'),
     PORT: z.coerce.number().int().min(0).max(65535).default(8080),

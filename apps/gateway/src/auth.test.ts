@@ -459,3 +459,41 @@ describe('dev authentication', () => {
     expect(codeOf(response)).toBe('auth_unavailable');
   });
 });
+
+// ADR-051: which sign-in methods prove a person, and which only a listed reviewer may use.
+describe('sign-in methods by amr', () => {
+  const REVIEWER = 'reviewer@example.com';
+  const emailAccount = { app_metadata: { provider: 'email', providers: ['email'] } };
+  const amr = (method: string) => ({ amr: [{ method, timestamp: 1 }], ...emailAccount });
+
+  it.each(['magiclink', 'email/signup'])('accepts a %s session', async (method) => {
+    const { key, base, get } = await setup();
+    const response = await get(
+      `Bearer ${await token(key, base, { email: 'new@person.co', extra: amr(method) })}`,
+    );
+    expect(response.statusCode).toBe(200);
+  });
+
+  it.each(['recovery', 'invite', 'email_change'])(
+    'refuses a %s session from a non-reviewer with 401',
+    async (method) => {
+      const { key, base, get } = await setup({ passwordEmails: [REVIEWER] });
+      const response = await get(
+        `Bearer ${await token(key, base, { email: 'stranger@example.com', extra: amr(method) })}`,
+      );
+      expect(response.statusCode).toBe(401);
+      expect(codeOf(response)).toBe('auth_invalid');
+    },
+  );
+
+  it.each(['recovery', 'invite', 'email_change'])(
+    'accepts a %s session for a listed reviewer',
+    async (method) => {
+      const { key, base, get } = await setup({ passwordEmails: [REVIEWER] });
+      const response = await get(
+        `Bearer ${await token(key, base, { email: REVIEWER, extra: amr(method) })}`,
+      );
+      expect(response.statusCode).toBe(200);
+    },
+  );
+});

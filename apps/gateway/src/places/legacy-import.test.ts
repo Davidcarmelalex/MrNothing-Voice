@@ -46,7 +46,7 @@ it('imports members, redemptions and the waitlist once, before anyone is gated',
     service: s.service,
     log,
   };
-  expect(await bootstrapPlaces(options)).toEqual({ imported: 3 });
+  expect(await bootstrapPlaces(options)).toEqual({ imported: 3, skippedInvalid: 0 });
   expect(await s.service.isIn('any', 'b@x.co')).toBe(true);
   expect(await bootstrapPlaces(options)).toEqual({ skipped: true });
 });
@@ -60,7 +60,7 @@ it('with no old files it creates an empty places file', async () => {
       service: s.service,
       log,
     }),
-  ).toEqual({ imported: 0 });
+  ).toEqual({ imported: 0, skippedInvalid: 0 });
   await expect(access(join(dir, 'places.json'))).resolves.toBeUndefined();
 });
 
@@ -88,4 +88,21 @@ it('refuses to start on a file of the wrong shape', async () => {
       log,
     }),
   ).rejects.toThrow();
+});
+
+it('skips old addresses that are not emails, logs only the count, and keeps the rest', async () => {
+  await writeFile(join(dir, 'members.json'), JSON.stringify({ emails: ['a@x.co', 'bad address'] }));
+  const s = service();
+  const infos: object[] = [];
+  const result = await bootstrapPlaces({
+    placesFile: join(dir, 'places.json'),
+    dataDir: dir,
+    betaMembersFile: join(dir, 'members.json'),
+    service: s.service,
+    log: { info: (o) => infos.push(o), warn: () => undefined },
+  });
+  expect(result).toEqual({ imported: 1, skippedInvalid: 1 });
+  expect(JSON.stringify(infos)).not.toContain('bad address');
+  expect(infos[0]).toMatchObject({ skipped: 1 });
+  expect(await s.service.isIn('any', 'a@x.co')).toBe(true);
 });

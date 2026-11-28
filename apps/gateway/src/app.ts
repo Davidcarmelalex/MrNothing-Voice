@@ -69,7 +69,7 @@ import {
   type PlaceRecord,
   type PlaceService,
 } from './places/places';
-import { placesGate, registerPlaceRoutes } from './places/routes';
+import { placeCors, placesGate, registerPlaceRoutes } from './places/routes';
 import { createSignupLimit } from './places/signup-limit';
 import type { FixedWindowLimiter } from './rate-limit';
 import { JsonFileCollection, type Collection } from './store/collection';
@@ -334,6 +334,9 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     void reply.header('x-request-id', request.id);
     done();
   });
+  // CORS first, so the join page can read a 401 from the auth hook below.
+  if (auth !== undefined && placeService !== undefined)
+    app.addHook('onRequest', placeCors(env.SITE_ALLOWED_ORIGINS ?? []));
   // Before any route is registered, so every /v1 route is covered; runs before the body is read.
   if (auth !== undefined)
     app.addHook('onRequest', async (request, reply) => {
@@ -714,7 +717,6 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       service: placeService,
       profileFor: auth.profileFor,
       userFor: auth.userFor,
-      siteOrigins: env.SITE_ALLOWED_ORIGINS ?? [],
       ...(places?.statusLimiter !== undefined && { statusLimiter: places.statusLimiter }),
       ...(agentReminder !== undefined && {
         onMemberSeen: (userId: string, email: string | undefined) => {

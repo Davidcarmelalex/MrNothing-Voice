@@ -21,7 +21,8 @@ export interface PlaceService {
   isIn(userId: string, email: string | undefined): Promise<boolean>;
   ask(userId: string, email: string | undefined, via: 'site' | 'app'): Promise<AskResult>;
   status(): Promise<{ full: boolean; opensAt?: string }>;
-  importMigrated(emails: readonly string[]): Promise<number>;
+  /** Counts what it added; addresses that are not valid emails are skipped, never named. */
+  importMigrated(emails: readonly string[]): Promise<{ added: number; skipped: number }>;
 }
 
 export function nextUtcMidnight(at: Date): string {
@@ -29,6 +30,8 @@ export function nextUtcMidnight(at: Date): string {
     Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1),
   ).toISOString();
 }
+
+const validEmail = (email: string): boolean => z.email().safeParse(email).success;
 
 const normalize = (email: string | undefined): string | undefined => {
   const value = email?.trim().toLowerCase();
@@ -78,7 +81,8 @@ export function createPlaceService(options: {
         }
         const record: PlaceRecord = {
           user_id: userId,
-          ...(normalized !== undefined && { email: normalized }),
+          // A sign-in email that is not a valid address would make the row unreadable on load.
+          ...(normalized !== undefined && validEmail(normalized) && { email: normalized }),
           joined_at: iso,
           via,
         };
@@ -93,17 +97,17 @@ export function createPlaceService(options: {
       return full ? { full, opensAt: nextUtcMidnight(at) } : { full };
     },
     async importMigrated(emails) {
-      const wanted = [
-        ...new Set(emails.map(normalize).filter((e): e is string => e !== undefined)),
-      ];
+      const all = [...new Set(emails.map(normalize).filter((e): e is string => e !== undefined))];
+      const wanted = all.filter(validEmail);
+      const skipped = all.length - wanted.length;
       const at = now().toISOString();
-      return options.places.update<number>((items) => {
+      return options.places.update<{ added: number; skipped: number }>((items) => {
         const known = new Set(items.flatMap((item) => (item.email ? [item.email] : [])));
         const added = wanted
           .filter((email) => !known.has(email))
           .map((email): PlaceRecord => ({ email, joined_at: at, via: 'migrated' }));
         // Always a new array: the update then always writes, so places.json exists after an import.
-        return { items: [...items, ...added], result: added.length };
+        return { items: [...items, ...added], result: { added: added.length, skipped } };
       });
     },
   };

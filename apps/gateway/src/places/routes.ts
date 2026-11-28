@@ -19,13 +19,30 @@ function error(
   return reply.code(status).send({ error: { code, message, request_id: reply.request.id } });
 }
 
-function corsFor(origins: ReadonlySet<string>) {
-  return (request: FastifyRequest, reply: FastifyReply): void => {
-    void reply.header('vary', 'Origin');
-    const origin = request.headers.origin;
-    if (origin !== undefined && origins.has(origin)) {
-      void reply.header('access-control-allow-origin', origin);
+const CORS_ROUTES: ReadonlySet<string> = new Set(['/v1/me/access', '/v1/signup/status']);
+
+/**
+ * CORS for the join page on the two routes it reads. An onRequest hook, registered before the
+ * auth hook, so the headers ride on every answer including 401, 403 and 429: the page can then
+ * read why it was refused. Only an exact listed origin is allowed, and never credentials.
+ */
+export function placeCors(siteOrigins: readonly string[]) {
+  const origins = new Set(siteOrigins);
+  return (request: FastifyRequest, reply: FastifyReply, done: () => void): void => {
+    const route = request.routeOptions.url;
+    if (route !== undefined && CORS_ROUTES.has(route)) {
+      const existing = reply.getHeader('vary');
+      const vary = Array.isArray(existing) ? existing.join(', ') : existing;
+      void reply.header(
+        'vary',
+        vary === undefined || vary === '' || vary === 0 ? 'Origin' : `${String(vary)}, Origin`,
+      );
+      const origin = request.headers.origin;
+      if (origin !== undefined && origins.has(origin)) {
+        void reply.header('access-control-allow-origin', origin);
+      }
     }
+    done();
   };
 }
 
@@ -35,20 +52,17 @@ export function registerPlaceRoutes(
     service: PlaceService;
     profileFor: ProfileResolver;
     userFor: UserResolver;
-    siteOrigins: readonly string[];
     onMemberSeen?: (userId: string, email: string | undefined) => Promise<void>;
     userLimiter?: FixedWindowLimiter;
     ipLimiter?: FixedWindowLimiter;
     statusLimiter?: FixedWindowLimiter;
   },
 ): void {
-  const cors = corsFor(new Set(options.siteOrigins));
   const userLimiter = options.userLimiter ?? new FixedWindowLimiter(30, 60 * 60_000);
   const ipLimiter = options.ipLimiter ?? new FixedWindowLimiter(60, 60 * 60_000);
   const statusLimiter = options.statusLimiter ?? new FixedWindowLimiter(60, 60_000);
 
-  const preflight = (request: FastifyRequest, reply: FastifyReply) => {
-    cors(request, reply);
+  const preflight = (_request: FastifyRequest, reply: FastifyReply) => {
     void reply.header('access-control-allow-methods', 'GET');
     void reply.header('access-control-allow-headers', 'authorization');
     void reply.header('access-control-max-age', '600');
@@ -58,7 +72,6 @@ export function registerPlaceRoutes(
   app.options('/v1/signup/status', preflight);
 
   app.get('/v1/me/access', async (request, reply) => {
-    cors(request, reply);
     const userId = options.userFor(request);
     if (!userLimiter.tryAcquire(userId) || !ipLimiter.tryAcquire(ipKey(request.ip))) {
       return error(reply, 429, 'rate_limited', 'Too many requests. Try again later.');
@@ -90,7 +103,6 @@ export function registerPlaceRoutes(
   });
 
   app.get('/v1/signup/status', async (request, reply) => {
-    cors(request, reply);
     if (!statusLimiter.tryAcquire(ipKey(request.ip))) {
       return error(reply, 429, 'rate_limited', 'Too many requests. Try again later.');
     }

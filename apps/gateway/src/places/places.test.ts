@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryCollection } from '../store/collection';
-import { createPlaceService, nextUtcMidnight, type PlaceRecord } from './places';
+import { createPlaceService, nextUtcMidnight, placeRecordSchema, type PlaceRecord } from './places';
 
 function setup(limit: number | null, at = '2026-11-29T10:00:00.000Z') {
   let current: number | null = limit;
@@ -74,10 +74,30 @@ describe('places', () => {
   });
   it('migrated people are in and never count toward a day', async () => {
     const t = setup(1);
-    expect(await t.service.importMigrated(['Old@X.co', 'old@x.co', 'two@x.co'])).toBe(2);
-    expect(await t.service.importMigrated(['old@x.co'])).toBe(0);
+    expect(await t.service.importMigrated(['Old@X.co', 'old@x.co', 'two@x.co'])).toEqual({
+      added: 2,
+      skipped: 0,
+    });
+    expect(await t.service.importMigrated(['old@x.co'])).toEqual({ added: 0, skipped: 0 });
     expect(await t.service.isIn('someone', 'OLD@x.co')).toBe(true);
     expect((await t.service.ask('u9', 'new@x.co', 'app')).status).toBe('joined');
+  });
+  it('a sign-in email that is not a valid address is not stored, so the place survives a reload', async () => {
+    const t = setup(5);
+    expect(await t.service.ask('u1', 'not an email', 'app')).toEqual({ status: 'joined' });
+    const [record] = await t.places.read();
+    expect(record).toMatchObject({ user_id: 'u1' });
+    expect(record).not.toHaveProperty('email');
+    expect(placeRecordSchema.safeParse(record).success).toBe(true);
+    expect(await t.service.isIn('u1', 'not an email')).toBe(true);
+  });
+  it('an import skips addresses that are not emails and only counts them', async () => {
+    const t = setup(5);
+    expect(await t.service.importMigrated(['ok@x.co', 'bad address', 'also@bad'])).toEqual({
+      added: 1,
+      skipped: 2,
+    });
+    expect((await t.places.read()).map((r) => r.email)).toEqual(['ok@x.co']);
   });
   it('a migrated email gets its user id on the first ask, without counting', async () => {
     const t = setup(0);
