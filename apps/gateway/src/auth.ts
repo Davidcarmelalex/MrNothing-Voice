@@ -97,37 +97,36 @@ export interface SupabaseAuthOptions {
   passwordEmails?: readonly string[];
 }
 
-/** Ways of signing in to Supabase that prove an email address rather than a Google or Apple account. */
-const EMAIL_SIGN_IN_METHODS: ReadonlySet<string> = new Set([
+/** Sign-ins only reviewers may use (PASSWORD_SIGNIN_EMAILS): they do not prove the email by a code. */
+const REVIEWER_ONLY_METHODS: ReadonlySet<string> = new Set([
   'password',
-  'otp',
-  'magiclink',
-  'email/signup',
-  'email_change',
   'recovery',
   'invite',
+  'email_change',
 ]);
+/** An email code (ADR-051): proves the person reads that inbox, like Google or Apple proves the account. */
+const EMAIL_CODE_METHODS: ReadonlySet<string> = new Set(['otp', 'magiclink', 'email/signup']);
 const PERSON_PROVIDERS: ReadonlySet<string> = new Set(['google', 'apple']);
 
+function amrMethods(payload: JWTPayload): string[] {
+  const { amr } = payload;
+  if (!Array.isArray(amr)) return [];
+  return amr.flatMap((entry: unknown) => {
+    const method: unknown =
+      typeof entry === 'object' && entry !== null ? (entry as { method?: unknown }).method : entry;
+    return typeof method === 'string' ? [method] : [];
+  });
+}
+
 /**
- * True for a sign-in made with an email instead of Google or Apple: the session's `amr` names an
- * email method, or the account has no Google or Apple identity at all. Twring has no password
- * accounts except reviewers', so this decides whether the reviewer list must be checked.
+ * True when only a listed reviewer may use this session: a password-style sign-in, or an email
+ * account whose session proves neither a code nor Google or Apple.
  */
-function isEmailSignIn(payload: JWTPayload): boolean {
-  const { amr, app_metadata: app } = payload;
-  if (
-    Array.isArray(amr) &&
-    amr.some((entry: unknown) => {
-      const method: unknown =
-        typeof entry === 'object' && entry !== null
-          ? (entry as { method?: unknown }).method
-          : entry;
-      return typeof method === 'string' && EMAIL_SIGN_IN_METHODS.has(method);
-    })
-  ) {
-    return true;
-  }
+function needsReviewerList(payload: JWTPayload): boolean {
+  const methods = amrMethods(payload);
+  if (methods.some((method) => REVIEWER_ONLY_METHODS.has(method))) return true;
+  if (methods.some((method) => EMAIL_CODE_METHODS.has(method))) return false;
+  const app = payload.app_metadata;
   const providers =
     typeof app === 'object' && app !== null
       ? (app as { providers?: unknown }).providers
@@ -263,13 +262,17 @@ function createSupabaseVerifier(
     const name = fromMeta('full_name') ?? fromMeta('name');
     const email =
       typeof payload.email === 'string' && payload.email !== '' ? payload.email : undefined;
-    // Twring signs people in with Google or Apple. A password sign-in is only for the reviewers
-    // listed in PASSWORD_SIGNIN_EMAILS; anyone else who made a password account is refused.
+    // Twring signs people in with Google, Apple or an email code (ADR-051). A password sign-in is
+    // only for the reviewers listed in PASSWORD_SIGNIN_EMAILS; anyone else is refused.
     if (
-      isEmailSignIn(payload) &&
+      needsReviewerList(payload) &&
       (email === undefined || !passwordEmails.has(email.toLowerCase()))
     ) {
-      throw new AuthError(401, 'auth_invalid', 'Sign in with Google or Apple to use Twring.');
+      throw new AuthError(
+        401,
+        'auth_invalid',
+        'Sign in with Google, Apple or an email code to use Twring.',
+      );
     }
     return {
       user: { id: sub, ...(name !== undefined && { name }), ...(email !== undefined && { email }) },
