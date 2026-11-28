@@ -298,6 +298,8 @@ export interface RequestAuth {
  */
 export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   '/v1/waitlist',
+  // The join page asks whether today's places are taken (ADR-051), hosted only.
+  '/v1/signup/status',
   '/v1/connectors/claim',
   // A computer asks to be linked, then polls with its own secret poll token (ADR-025).
   '/v1/connectors/link-requests',
@@ -333,6 +335,7 @@ export function createRequestAuth(
     // Both authenticators read only headers; the upgrade has no Fastify lifecycle.
     authenticateHeaders: (headers) => authenticate({ headers } as FastifyRequest),
     async hook(request, reply) {
+      if (request.method === 'OPTIONS') return;
       // The matched route's pattern, so only real /v1 routes are gated (not /health or 404s).
       const route = request.routeOptions.url;
       if (
