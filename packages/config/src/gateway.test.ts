@@ -27,6 +27,57 @@ const LIVEKIT = {
   LIVEKIT_API_SECRET: 'fake-secret-value-for-tests',
 };
 
+describe('open sign-up settings', () => {
+  it('reads the daily limit as off, a number, or an error', () => {
+    expect(loadGatewayEnv(gatewayEnvFixture()).SIGNUP_DAILY_LIMIT).toBeNull();
+    expect(
+      loadGatewayEnv(gatewayEnvFixture({ SIGNUP_DAILY_LIMIT: 'off' })).SIGNUP_DAILY_LIMIT,
+    ).toBeNull();
+    expect(
+      loadGatewayEnv(gatewayEnvFixture({ SIGNUP_DAILY_LIMIT: '200' })).SIGNUP_DAILY_LIMIT,
+    ).toBe(200);
+    expect(() => loadGatewayEnv(gatewayEnvFixture({ SIGNUP_DAILY_LIMIT: 'x' }))).toThrow(
+      /SIGNUP_DAILY_LIMIT/,
+    );
+  });
+  it('turns places off by default', () => {
+    expect(loadGatewayEnv(gatewayEnvFixture()).PLACES_ENABLED).toBe(false);
+    expect(loadGatewayEnv(gatewayEnvFixture({ PLACES_ENABLED: 'true' })).PLACES_ENABLED).toBe(true);
+  });
+  it('lets the site origins fall back to the waitlist origins', () => {
+    const waitlist = 'https://a.example.com,https://b.example.com';
+    expect(
+      loadGatewayEnv(gatewayEnvFixture({ WAITLIST_ALLOWED_ORIGINS: waitlist }))
+        .SITE_ALLOWED_ORIGINS,
+    ).toEqual(['https://a.example.com', 'https://b.example.com']);
+    expect(
+      loadGatewayEnv(
+        gatewayEnvFixture({
+          WAITLIST_ALLOWED_ORIGINS: waitlist,
+          SITE_ALLOWED_ORIGINS: 'https://c.example.com',
+        }),
+      ).SITE_ALLOWED_ORIGINS,
+    ).toEqual(['https://c.example.com']);
+    expect(() =>
+      loadGatewayEnv(gatewayEnvFixture({ SITE_ALLOWED_ORIGINS: 'http://evil.example.com' })),
+    ).toThrow(/SITE_ALLOWED_ORIGINS/);
+  });
+  it('lets the sender fall back to the waitlist sender', () => {
+    expect(
+      loadGatewayEnv(gatewayEnvFixture({ WAITLIST_NOTIFY_FROM: 'Twring <a@example.com>' }))
+        .EMAIL_FROM,
+    ).toBe('Twring <a@example.com>');
+    expect(
+      loadGatewayEnv(
+        gatewayEnvFixture({
+          WAITLIST_NOTIFY_FROM: 'Twring <a@example.com>',
+          EMAIL_FROM: 'Twring <b@example.com>',
+        }),
+      ).EMAIL_FROM,
+    ).toBe('Twring <b@example.com>');
+  });
+});
+
 describe('loadGatewayEnv', () => {
   it('reads the reviewer password emails as a lower-case list, and none by default', () => {
     expect(loadGatewayEnv(gatewayEnvFixture()).PASSWORD_SIGNIN_EMAILS).toBeUndefined();
@@ -217,6 +268,9 @@ describe('loadGatewayEnv', () => {
       AGENT_TURN_MAX_S: 600,
       PRESENCE_CUES: 'on',
       PRIVATE_CHATS_ENABLED: false,
+      PLACES_ENABLED: false,
+      SIGNUP_DAILY_LIMIT: null,
+      SITE_ALLOWED_ORIGINS: ['https://twring.com', 'https://www.twring.com'],
       PRESENCE_ACK: 'on',
       SHORT_TURN_HOLD_MS: 800,
       AGENT_TESTS_ENABLED: true,

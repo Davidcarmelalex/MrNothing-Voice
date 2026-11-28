@@ -1,6 +1,7 @@
 import { twringEnvironmentSchema } from '@twring/contracts';
 import { z } from 'zod';
 
+import { parseDailyLimit } from './daily-limit';
 import { parseEnv, type EnvSource } from './parse';
 
 export { ConfigError } from './parse';
@@ -190,6 +191,22 @@ export const gatewayEnvSchema = z
      * website requests get their code by email (each up to this many a day). 0 turns it off.
      */
     AUTO_ADMIT_PER_DAY: z.coerce.number().int().min(0).max(1000).default(0),
+    /** New people per UTC day when signup-limit.json is missing or invalid: off or a number (ADR-051). */
+    SIGNUP_DAILY_LIMIT: z
+      .string()
+      .optional()
+      .transform((value, ctx) => {
+        try {
+          return parseDailyLimit(value) ?? null;
+        } catch (error) {
+          ctx.addIssue({ code: 'custom', message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
+    /** Hosted Twring: only people with a place may use /v1 (places.json). Self-hosted leaves it off. */
+    PLACES_ENABLED: envBoolean.default(false),
+    /** Sender of sign-in code emails (default WAITLIST_NOTIFY_FROM). */
+    EMAIL_FROM: z.string().min(3).max(200).optional(),
     HOST: z.string().default('0.0.0.0'),
     PORT: z.coerce.number().int().min(0).max(65535).default(8080),
     LOG_LEVEL: z
@@ -211,6 +228,11 @@ export const gatewayEnvSchema = z
       .string()
       .default('https://twring.com,https://www.twring.com')
       .transform((value) => value.split(',').map((entry) => entry.trim())),
+    /** Exact browser origins allowed to call the site endpoints (default WAITLIST_ALLOWED_ORIGINS). */
+    SITE_ALLOWED_ORIGINS: z
+      .string()
+      .optional()
+      .transform((value) => value?.split(',').map((entry) => entry.trim())),
     /** Optional owner notification for new beta requests. All three values enable it. */
     RESEND_API_KEY: z.string().min(1).optional(),
     WAITLIST_NOTIFY_TO: z.email().optional(),
@@ -604,19 +626,23 @@ export const gatewayEnvSchema = z
         path: ['CORD_PUBLIC_URL'],
         message: 'must use https:// outside development',
       });
-    for (const origin of env.WAITLIST_ALLOWED_ORIGINS) {
-      const localhost =
-        env.CORD_ENV === 'development' && /^http:\/\/localhost:[1-9]\d{0,4}$/.test(origin);
-      const secureOrigin =
-        /^https:\/\/(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[1-9]\d{0,4})?$/.test(origin);
-      if (!z.url().safeParse(origin).success || !(secureOrigin || localhost)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['WAITLIST_ALLOWED_ORIGINS'],
-          message: 'must contain HTTPS origins (or development localhost with a port)',
-        });
+    for (const [name, origins] of [
+      ['WAITLIST_ALLOWED_ORIGINS', env.WAITLIST_ALLOWED_ORIGINS],
+      ['SITE_ALLOWED_ORIGINS', env.SITE_ALLOWED_ORIGINS ?? []],
+    ] as const)
+      for (const origin of origins) {
+        const localhost =
+          env.CORD_ENV === 'development' && /^http:\/\/localhost:[1-9]\d{0,4}$/.test(origin);
+        const secureOrigin =
+          /^https:\/\/(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[1-9]\d{0,4})?$/.test(origin);
+        if (!z.url().safeParse(origin).success || !(secureOrigin || localhost)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: 'must contain HTTPS origins (or development localhost with a port)',
+          });
+        }
       }
-    }
     const selfhost = env.TWRING_MODE === 'selfhost';
     const present = LIVEKIT_KEYS.filter((key) => env[key] !== undefined);
     if (present.length > 0 && present.length < LIVEKIT_KEYS.length) {
@@ -904,6 +930,8 @@ export const gatewayEnvSchema = z
     ...env,
     CORD_PUBLIC_URL: (env.CORD_PUBLIC_URL ?? `http://localhost:${env.PORT}`).replace(/\/+$/, ''),
     CORD_DATA_DIR: env.CORD_DATA_DIR ?? './data',
+    SITE_ALLOWED_ORIGINS: env.SITE_ALLOWED_ORIGINS ?? env.WAITLIST_ALLOWED_ORIGINS,
+    EMAIL_FROM: env.EMAIL_FROM ?? env.WAITLIST_NOTIFY_FROM,
     SPEECH_KEYS_ENABLED: env.SPEECH_KEYS_ENABLED ?? env.TWRING_MODE === 'selfhost',
     // Only development can reach this default: elsewhere the refinement above requires supabase.
     AUTH_MODE: env.AUTH_MODE ?? ('dev' as const),
