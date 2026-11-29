@@ -9,6 +9,9 @@ import Animated, {
 
 import { usePalette, radius, callPalette } from '@/theme/tokens';
 
+/** The knob rests at left 3 and slides this far when on (a transform, never a layout prop). */
+export const KNOB_TRAVEL = 18;
+
 interface Props {
   value: boolean;
   onValueChange: (value: boolean) => void;
@@ -19,15 +22,12 @@ interface Props {
 export function Toggle({ value, onValueChange, disabled, accessibilityLabel }: Props) {
   const palette = usePalette();
   const reducedMotion = useReducedMotion();
-  const position = useSharedValue(value ? 21 : 3);
+  const position = useSharedValue(value ? KNOB_TRAVEL : 0);
   useEffect(() => {
-    position.value = reducedMotion
-      ? value
-        ? 21
-        : 3
-      : withTiming(value ? 21 : 3, { duration: 200 });
+    const target = value ? KNOB_TRAVEL : 0;
+    position.value = reducedMotion ? target : withTiming(target, { duration: 200 });
   }, [position, reducedMotion, value]);
-  const knob = useAnimatedStyle(() => ({ left: position.value }));
+  const knob = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }));
   return (
     <Pressable
       accessibilityRole="switch"
@@ -54,6 +54,7 @@ const styles = StyleSheet.create({
   knob: {
     position: 'absolute',
     top: 3,
+    left: 3,
     width: 20,
     height: 20,
     borderRadius: radius.pill,
