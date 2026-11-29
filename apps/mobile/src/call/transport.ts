@@ -78,4 +78,6 @@ export type MicrophonePermission = 'granted' | 'denied' | 'blocked' | 'undetermi
 export interface MicrophonePermissionService {
   /** Asks the OS if needed. `undetermined` = this platform prompts on first capture instead. */
   request(): Promise<MicrophonePermission>;
+  /** The current permission, never prompting (readiness checklist). */
+  status(): Promise<MicrophonePermission>;
 }

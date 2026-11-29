@@ -119,7 +119,10 @@ vi.mock('@/components/PrimaryButton', () => ({ PrimaryButton: 'PrimaryButton' })
 vi.mock('@/components/Sheet', () => ({ Sheet: 'Sheet' }));
 vi.mock('@/components/Waveform', () => ({ Waveform: 'Waveform' }));
 vi.mock('@/platform/microphone', () => ({
-  microphonePermission: { request: () => Promise.resolve() },
+  microphonePermission: {
+    request: () => Promise.resolve(),
+    status: () => Promise.resolve('granted'),
+  },
 }));
 vi.mock('@/platform/ring', () => ({
   ringPlatform: {

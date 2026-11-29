@@ -168,7 +168,10 @@ function setup(
     api,
     approvalApi: { decideApproval: options.decideApproval ?? (() => Promise.resolve()) },
     createTransport: () => transport,
-    microphone: { request: () => Promise.resolve(options.permission ?? 'granted') },
+    microphone: {
+      request: () => Promise.resolve(options.permission ?? 'granted'),
+      status: () => Promise.resolve(options.permission ?? 'granted'),
+    },
     ...(options.background !== undefined && { background: options.background }),
     timers,
     telemetry: (event) => telemetry.push(event),
@@ -1449,6 +1452,7 @@ function m8(
         log.push('mic');
         return Promise.resolve(options.permission ?? 'granted');
       },
+      status: () => Promise.resolve(options.permission ?? 'granted'),
     },
     background,
     timers,
