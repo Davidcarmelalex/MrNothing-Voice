@@ -26,6 +26,17 @@ import {
   validateComputerStep,
   waitForClaim,
 } from '@/agents/computer';
+import {
+  ConnectFlowContext,
+  ConnectStepHeader,
+  parentStep,
+  useConnectFlow,
+  useHardwareBack,
+  type ConnectFlow,
+  type ConnectWhere,
+} from '@/agents/connect-flow';
+import { REDESIGN } from '@/config/redesign';
+import { isFirstRunParam } from '@/onboarding/first-run';
 import { checkLabel, orderedChecks, testResultCopy } from '@/agents/labels';
 import {
   createWizard,
@@ -202,13 +213,14 @@ function VoiceStep({
 
 /** Connect Agent (UX_UI_SPEC §6). With `agentId`, edits that agent's connection instead. */
 export default function ConnectScreen() {
-  const params = useLocalSearchParams<{ agentId?: string; where?: string }>();
+  const params = useLocalSearchParams<{ agentId?: string; where?: string; firstRun?: string }>();
+  const firstRun = REDESIGN && isFirstRunParam(params.firstRun);
   const editId = typeof params.agentId === 'string' ? params.agentId : undefined;
   const [loadError, setLoadError] = useState<ErrorCopy | undefined>(undefined);
   const [loaded, setLoaded] = useState<Agent | undefined>(undefined);
-  const [where, setWhere] = useState<
-    'computer' | 'computer-scan' | 'computer-code' | 'online' | 'ai-app' | undefined
-  >(params.where === 'computer' && editId === undefined ? 'computer' : undefined);
+  const [where, setWhere] = useState<ConnectWhere | undefined>(
+    params.where === 'computer' && editId === undefined ? 'computer' : undefined,
+  );
 
   useEffect(() => {
     if (editId === undefined) return;
@@ -232,25 +244,43 @@ export default function ConnectScreen() {
     );
   }
   if (loaded !== undefined) return <Wizard initial={editWizard(loaded)} />;
-  if (where === undefined) return <WhereStep onChoose={setWhere} />;
-  switch (where) {
-    case 'computer':
-      // The agent sets itself up from a message (ADR-027); scanning (ADR-025) and the older
-      // show-a-code flow stay one tap away.
+  const flow: ConnectFlow = {
+    firstRun,
+    ...(REDESIGN && where !== undefined && { back: () => setWhere(parentStep(where)) }),
+  };
+  return <ConnectFlowContext.Provider value={flow}>{connectStep()}</ConnectFlowContext.Provider>;
+
+  function connectStep() {
+    if (where === undefined) {
+      // R1: in first run, Back from the choice returns to Step 1 (the ring step), not Welcome.
       return (
-        <AgentMessage
-          onScan={() => setWhere('computer-scan')}
-          onOtherWays={() => setWhere('computer-code')}
+        <WhereStep
+          onChoose={setWhere}
+          {...(firstRun && {
+            onBack: () => router.replace({ pathname: '/onboarding', params: { step: 'ring' } }),
+          })}
         />
       );
-    case 'computer-scan':
-      return <LinkComputer onOtherWays={() => setWhere('computer-code')} />;
-    case 'computer-code':
-      return <ComputerWizard />;
-    case 'online':
-      return <Wizard initial={createWizard()} />;
-    case 'ai-app':
-      return <AiAppStep />;
+    }
+    switch (where) {
+      case 'computer':
+        // The agent sets itself up from a message (ADR-027); scanning (ADR-025) and the older
+        // show-a-code flow stay one tap away.
+        return (
+          <AgentMessage
+            onScan={() => setWhere('computer-scan')}
+            onOtherWays={() => setWhere('computer-code')}
+          />
+        );
+      case 'computer-scan':
+        return <LinkComputer onOtherWays={() => setWhere('computer-code')} />;
+      case 'computer-code':
+        return <ComputerWizard />;
+      case 'online':
+        return <Wizard initial={createWizard()} />;
+      case 'ai-app':
+        return <AiAppStep />;
+    }
   }
 }
 
@@ -259,6 +289,8 @@ const AI_APP_POLL_MS = 5000;
 /** Add Twring in an AI app, signed in as this account; finishes once a new app shows up. */
 function AiAppStep() {
   const palette = usePalette();
+  const flow = useConnectFlow();
+  useHardwareBack(flow.back);
   const auth = useAuth();
   const email = auth.status === 'signed_in' ? auth.email : undefined;
   const [connected, setConnected] = useState<string>();
@@ -311,7 +343,7 @@ function AiAppStep() {
       : 'Sign in there with the same account you use here.';
   return (
     <Screen
-      back
+      back={flow.back ?? true}
       footer={
         <PrimaryButton
           label="See how"
@@ -325,6 +357,7 @@ function AiAppStep() {
       }
     >
       <View style={styles.step}>
+        <ConnectStepHeader />
         <Heading>Add Twring in your AI app</Heading>
         <Support>{`Open Claude, ChatGPT, Cursor or another AI app and add Twring there. ${signIn}`}</Support>
         <ActivityIndicator
@@ -338,11 +371,21 @@ function AiAppStep() {
 }
 
 /** Where the agent runs (ADR-023): on the user's computer via cord-connect, or at a web address. */
-function WhereStep({ onChoose }: { onChoose: (where: 'computer' | 'online' | 'ai-app') => void }) {
+function WhereStep({
+  onChoose,
+  onBack,
+}: {
+  onChoose: (where: 'computer' | 'online' | 'ai-app') => void;
+  onBack?: () => void;
+}) {
   const [where, setWhere] = useState<'computer' | 'online' | 'ai-app'>('computer');
   return (
-    <Screen back footer={<PrimaryButton label="Continue" onPress={() => onChoose(where)} />}>
+    <Screen
+      back={onBack ?? true}
+      footer={<PrimaryButton label="Continue" onPress={() => onChoose(where)} />}
+    >
       <View style={styles.step}>
+        <ConnectStepHeader />
         <Heading>Where does your agent run?</Heading>
         <View accessibilityRole="radiogroup" style={styles.choices}>
           <HeroChoice
@@ -433,6 +476,7 @@ function HeroChoice({
 /** "On my computer": pair with cord-connect, pick an agent, name it, choose a voice. */
 function ComputerWizard() {
   const palette = usePalette();
+  const flow = useConnectFlow();
   const api = twringApi();
   const [state, dispatch] = useReducer(computerReducer, undefined, createComputerWizard);
   const [showErrors, setShowErrors] = useState(false);
@@ -541,6 +585,10 @@ function ComputerWizard() {
   }
 
   function back() {
+    if (state.step === 'pair' && flow.back !== undefined) {
+      flow.back();
+      return;
+    }
     if (state.step === 'pair' || state.step === 'agent' || state.step === 'ready') {
       goBack();
       return;
@@ -728,6 +776,7 @@ function ComputerWizard() {
 
 function Wizard({ initial }: { initial: WizardState }) {
   const palette = usePalette();
+  const flow = useConnectFlow();
   const [state, dispatch] = useReducer(wizardReducer, initial);
   const [showErrors, setShowErrors] = useState(false);
   const [voices, setVoices] = useState<Voice[] | undefined>(undefined);
@@ -790,6 +839,10 @@ function Wizard({ initial }: { initial: WizardState }) {
 
   function back() {
     if (state.test.kind === 'running') inflight.current?.abort();
+    if (isFirstStep(state) && flow.back !== undefined) {
+      flow.back();
+      return;
+    }
     if (isFirstStep(state) || state.step === 'ready') {
       goBack();
       return;
@@ -1045,33 +1098,36 @@ function Wizard({ initial }: { initial: WizardState }) {
     <Screen
       back={state.step === 'ready' ? undefined : back}
       headerRight={
-        <View style={styles.position}>
-          <View accessible={false} style={styles.stepDots}>
-            {Array.from({ length: total }, (_, dot) => (
-              <View
-                key={dot}
-                style={[
-                  styles.stepDot,
-                  dot + 1 === index
-                    ? {
-                        width: 28,
-                        backgroundColor: palette.accent,
-                      }
-                    : { width: 8, backgroundColor: palette.inactive },
-                ]}
-              />
-            ))}
+        REDESIGN ? undefined : (
+          <View style={styles.position}>
+            <View accessible={false} style={styles.stepDots}>
+              {Array.from({ length: total }, (_, dot) => (
+                <View
+                  key={dot}
+                  style={[
+                    styles.stepDot,
+                    dot + 1 === index
+                      ? {
+                          width: 28,
+                          backgroundColor: palette.accent,
+                        }
+                      : { width: 8, backgroundColor: palette.inactive },
+                  ]}
+                />
+              ))}
+            </View>
+            <Text
+              accessibilityLabel={`Step ${index} of ${total}`}
+              style={[type.caption, { color: palette.textSecondary }]}
+            >{`${index} / ${total}`}</Text>
           </View>
-          <Text
-            accessibilityLabel={`Step ${index} of ${total}`}
-            style={[type.caption, { color: palette.textSecondary }]}
-          >{`${index} / ${total}`}</Text>
-        </View>
+        )
       }
       footer={footer()}
     >
       {/* Keyed by step so each step's field mounts fresh and its autoFocus fires. */}
       <View key={state.step} style={styles.step}>
+        <ConnectStepHeader sub={{ step: index, total }} />
         {content()}
       </View>
     </Screen>
