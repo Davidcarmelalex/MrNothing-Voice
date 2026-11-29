@@ -23,11 +23,11 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { twringApi } from '@/api';
 import { startCall } from '@/call/start';
 import { Avatar } from '@/components/Avatar';
+import { CallScreenFrame } from '@/components/call/CallScreenFrame';
 import { GhostButton } from '@/components/GhostButton';
 import { Icon } from '@/components/Icon';
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -357,7 +357,7 @@ export default function IncomingCallScreen() {
   const canReply = state.phase !== 'ended';
 
   return (
-    <SafeAreaView style={styles.container}>
+    <CallScreenFrame style={styles.container} horizontalPadding={space.xl}>
       <StatusBar style="light" />
       <Text style={[type.microLabel, styles.topLabel]}>TWRING CALL</Text>
       <View style={styles.centerContent}>
@@ -519,14 +519,14 @@ export default function IncomingCallScreen() {
           />
         </KeyboardAvoidingView>
       </Sheet>
-    </SafeAreaView>
+    </CallScreenFrame>
   );
 }
 
 const ROUND = 72;
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.background, paddingHorizontal: space.xl },
+  container: { flex: 1, backgroundColor: palette.background },
   topLabel: {
     color: palette.textTertiary,
     letterSpacing: 2.4,
