@@ -47,7 +47,10 @@ export function clearOpenTimer(): void {
 
 /** Never ask again sooner than this, even if the server keeps giving a past opening time. */
 const MIN_OPEN_WAIT_MS = 30_000;
+/** After a failed timed re-ask: one minute, then every five while it keeps failing. */
 const RETRY_WAIT_MS = 60_000;
+const RETRY_BACKOFF_MS = 300_000;
+let failedRechecks = 0;
 
 function scheduleOpen(opensAt: string | undefined): void {
   clearOpenTimer();
@@ -88,6 +91,7 @@ export function resetAccess(nextAuth: AuthState): void {
     identity = nextIdentity;
     generation += 1;
     recheck = undefined;
+    failedRechecks = 0;
     clearOpenTimer();
     setState({ status: 'unknown' });
     if (nextAuth.status === 'signed_out') void rememberMember(undefined);
@@ -157,6 +161,7 @@ export function recheckAccess(): Promise<void> {
       if (!api?.getAccess) return;
       const result = await api.getAccess(new AbortController().signal);
       if (generation !== requestGeneration || userId === undefined) return;
+      failedRechecks = 0;
       if (!result.member) {
         // Still full: keep the screen, and move the timer to the latest opening time.
         const known = state.status === 'full' ? state : undefined;
@@ -170,10 +175,12 @@ export function recheckAccess(): Promise<void> {
       void rememberMember(userId);
       setState({ status: 'member' });
     } catch {
-      // Still full: the screen stays, one retry is armed, and a return to the app asks again.
+      // The re-ask failed: the screen stays, a retry is armed, and a return to the app asks again.
       if (generation === requestGeneration && state.status === 'full') {
         clearOpenTimer();
-        opensTimer = setTimeout(() => void recheckAccess(), RETRY_WAIT_MS);
+        const wait = failedRechecks === 0 ? RETRY_WAIT_MS : RETRY_BACKOFF_MS;
+        failedRechecks += 1;
+        opensTimer = setTimeout(() => void recheckAccess(), wait);
       }
     }
   })();

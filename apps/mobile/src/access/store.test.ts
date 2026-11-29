@@ -329,4 +329,23 @@ describe('opening time', () => {
       vi.useRealTimers();
     }
   });
+
+  it('backs off to five minutes while timed re-asks keep failing', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-29T23:59:00.000Z'));
+      getAccess.mockResolvedValueOnce({ member: false, full: true, opensAt });
+      await checkAccess(alice);
+      getAccess.mockRejectedValue(new ApiError('network'));
+      await vi.advanceTimersByTimeAsync(62_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getAccess).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(299_000);
+      expect(getAccess).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(getAccess).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
