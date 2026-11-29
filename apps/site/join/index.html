@@ -72,14 +72,14 @@
         <input id="codeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456" required>
         <button class="btn btn-primary" id="joinBtn" type="submit">Join</button>
       </form>
-      <p class="signed-in"><button type="button" id="resend">Send again</button><button type="button" id="other">Use a different email</button></p>
+      <p class="signed-in"><button type="button" id="retry" hidden>Try again</button><button type="button" id="resend">Send again</button><button type="button" id="other">Use a different email</button></p>
     </section>
 
     <section id="in" hidden>
       <p class="lead">You're in.</p>
       <div class="pair">
         <a class="btn btn-apple" href="https://testflight.apple.com/join/qjYpm7dN">Get it for iPhone</a>
-        <a class="btn btn-primary" href="https://twring.com/downloads/twring-0.1.0-b43.apk">Get it for Android</a>
+        <a class="btn btn-primary" href="https://twring.com/downloads/">Get it for Android</a>
       </div>
       <p class="signed-in">In the app, tap Continue with email and use the same address.</p>
     </section>
@@ -189,6 +189,7 @@
         if (c === 'over_email_send_rate_limit' || res.error.status === 429) return showError('Too many tries. Wait a minute and try again.');
         return showError("We couldn't send the code. Check the address and try again.");
       }
+      dropSession();
       email = address;
       sent = true;
       setText('sentTo', address);
@@ -198,26 +199,42 @@
       showError(NET);
     } finally { busy(false, btn); if (sent && !next) b.disabled = true; }
   }
+  var token = '';
+  async function dropSession() {
+    token = '';
+    $('retry').hidden = true;
+    try { if (client) await client.auth.signOut({ scope: 'local' }); } catch (e) { /* nothing is stored */ }
+  }
+  // Asks the server for the place with the kept sign-in. Never uses the code again.
+  async function access() {
+    if (pending) return;
+    busy(true, 'joinBtn'); clearError();
+    $('retry').disabled = true;
+    try {
+      var r = await fetch(API + '/v1/me/access?via=site', { headers: { authorization: 'Bearer ' + token } });
+      if (!r.ok) throw new Error('access ' + r.status);
+      var a = await r.json();
+      await dropSession();
+      if (a.member) show('in');
+      else { opensAt(a.opens_at); show('full'); }
+    } catch (e) {
+      $('retry').hidden = false;
+      showError("We couldn't finish joining. Try again in a minute.");
+    } finally { busy(false, 'joinBtn'); $('retry').disabled = false; }
+  }
   async function join(code) {
     if (pending) return;
     busy(true, 'joinBtn'); clearError();
+    var ok = false;
     try {
       var res = await client.auth.verifyOtp({ email: email, token: code.replace(/\D/g, ''), type: 'email' });
       if (res.error) return fail(res.error);
-      try {
-        var r = await fetch(API + '/v1/me/access?via=site', { headers: { authorization: 'Bearer ' + res.data.session.access_token } });
-        if (!r.ok) throw new Error('access ' + r.status);
-        var a = await r.json();
-        if (a.member) show('in');
-        else { opensAt(a.opens_at); show('full'); }
-      } catch (e) {
-        showError("We couldn't finish joining. Try again in a minute.");
-      } finally {
-        try { await client.auth.signOut({ scope: 'local' }); } catch (e) { /* nothing is stored */ }
-      }
+      token = res.data.session.access_token;
+      ok = true;
     } catch (e) {
       showError(NET);
     } finally { busy(false, 'joinBtn'); }
+    if (ok) await access();
   }
   if (!window.supabase || TWRING.supabaseUrl.indexOf('__') === 0) {
     show('email');
@@ -236,12 +253,14 @@
   });
   $('codeForm').addEventListener('submit', function (e) {
     e.preventDefault();
+    if (token) { access(); return; }
     var v = $('codeInput').value;
     if (v.replace(/\D/g, '').length !== 6) { showError('Enter the 6-digit code from the email.'); $('codeInput').focus(); return; }
     join(v);
   });
   $('resend').addEventListener('click', function () { sendCode(email, 'resend', false); });
-  $('other').addEventListener('click', function () { clearInterval(resendTimer); email = ''; show('email'); });
+  $('retry').addEventListener('click', function () { access(); });
+  $('other').addEventListener('click', function () { clearInterval(resendTimer); email = ''; dropSession(); show('email'); });
   status();
 })();
 </script>
