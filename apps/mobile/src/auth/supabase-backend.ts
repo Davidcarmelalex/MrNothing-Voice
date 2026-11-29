@@ -67,6 +67,20 @@ function parseStored(raw: string | null): Session | null {
  * Supabase Auth behind the controller's `AuthBackend` (ADR-021). No native modules. `readStored`
  * returns the raw session Supabase keeps in its storage, for starting offline.
  */
+function codeErrorKind(error: AuthError): AuthBackendError['kind'] {
+  if (isAuthRetryableFetchError(error)) return 'network';
+  const code = (error as { code?: string }).code;
+  if (
+    code === 'over_email_send_rate_limit' ||
+    code === 'over_request_rate_limit' ||
+    error.status === 429
+  ) {
+    return 'rate_limited';
+  }
+  if (code === 'otp_expired') return 'expired';
+  return 'rejected';
+}
+
 export function supabaseBackend(
   auth: SupabaseClient['auth'],
   readStored?: () => Promise<string | null>,
@@ -126,6 +140,17 @@ export function supabaseBackend(
       if (error !== null) {
         throw new AuthBackendError(isAuthRetryableFetchError(error) ? 'network' : 'rejected');
       }
+      const session = toSession(data.session);
+      if (session === null) throw new AuthBackendError('rejected');
+      return session;
+    },
+    async sendEmailCode(email) {
+      const { error } = await auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+      if (error !== null) throw new AuthBackendError(codeErrorKind(error));
+    },
+    async verifyEmailCode(email, code) {
+      const { data, error } = await auth.verifyOtp({ email, token: code, type: 'email' });
+      if (error !== null) throw new AuthBackendError(codeErrorKind(error));
       const session = toSession(data.session);
       if (session === null) throw new AuthBackendError('rejected');
       return session;
