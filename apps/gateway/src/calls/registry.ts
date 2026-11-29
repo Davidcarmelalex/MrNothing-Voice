@@ -140,6 +140,8 @@ export interface SavedAgentCall {
   openingTurn?: string;
   /** The ring message spoken before the agent's streamed reply. */
   openingLine?: string;
+  /** Caps this one call below CALL_MAX_DURATION_S (the demo line and test ring). */
+  maxDurationS?: number;
 }
 
 /** Who owns the agent a call is to: the caller, or the owner of a shared server agent. */
@@ -159,8 +161,6 @@ export interface SavedAgentExtras {
 
 /** Per-call limits and hooks from the route. */
 export interface CallCreateLimits {
-  /** A shorter cap than CALL_MAX_DURATION_S, in seconds (the demo line). */
-  maxDurationS?: number;
   /** Calling seconds the owner has left today; caps this call below CALL_MAX_DURATION_S. */
   dailySecondsLeft?: number;
   /**
@@ -188,8 +188,6 @@ interface CallRecord {
   /** Calling seconds the owner has left today; caps this call below CALL_MAX_DURATION_S. */
   dailySecondsLeft?: number;
   refund?: () => Promise<void>;
-  /** A shorter cap than CALL_MAX_DURATION_S, in seconds. */
-  maxDurationS?: number;
   /** The call's keys, only until its providers are built; cleared so no key outlives the start. */
   speech?: ResolvedSpeech;
   /** Whose key each provider used, for history. Never the key. */
@@ -353,7 +351,6 @@ export class CallRegistry {
       ...(owner !== undefined && { ownerId: owner }),
       ...(limits.dailySecondsLeft !== undefined && { dailySecondsLeft: limits.dailySecondsLeft }),
       ...(limits.refund !== undefined && { refund: limits.refund }),
-      ...(limits.maxDurationS !== undefined && { maxDurationS: limits.maxDurationS }),
       ...(limits.speech !== undefined && {
         speech: limits.speech,
         speechSource: speechSource(limits.speech),
@@ -631,7 +628,7 @@ export class CallRegistry {
     // The providers hold what they need; the record keeps no plaintext key from here on.
     delete record.speech;
     const createAgent = agent?.createAgent ?? this.options.createAgent;
-    const callCapMs = Math.min(env.CALL_MAX_DURATION_S, record.maxDurationS ?? Infinity) * 1000;
+    const callCapMs = Math.min(env.CALL_MAX_DURATION_S, agent?.maxDurationS ?? Infinity) * 1000;
     const dailyCapMs =
       record.dailySecondsLeft === undefined ? Infinity : record.dailySecondsLeft * 1000;
     const runtime = new CallRuntime({
