@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   cleanCode,
   createEmailCodeFlow,
+  EMAIL_FORMAT_COPY,
   emailCodeActions,
+  isEmailLike,
   NOT_READY_COPY,
   RESEND_AFTER_MS,
 } from './email-code-flow';
@@ -31,7 +33,7 @@ describe('email code flow', () => {
       verify: vi.fn(),
       now: () => 0,
     });
-    await flow.submitEmail('nope');
+    await flow.submitEmail('nope@x.co');
     expect(flow.state()).toMatchObject({ step: 'email', error: 'Enter a valid email address.' });
   });
   it('resend is refused before 60 s and allowed after', async () => {
@@ -143,5 +145,28 @@ describe('emailCodeActions', () => {
     await flow.submitEmail('a@x.co');
     expect(flow.state()).toMatchObject({ step: 'code', email: 'a@x.co' });
     expect(flow.state().error).toBeUndefined();
+  });
+});
+
+describe('email format', () => {
+  it('checks the address before sending', async () => {
+    const send = vi.fn(() => Promise.resolve(undefined));
+    const flow = createEmailCodeFlow({ send, verify: vi.fn(), now: () => 0 });
+    await flow.submitEmail('name@example');
+    expect(send).not.toHaveBeenCalled();
+    expect(flow.state()).toMatchObject({ step: 'email', error: EMAIL_FORMAT_COPY });
+    await flow.submitEmail(' Name@Example.com ');
+    expect(send).toHaveBeenCalledWith(' Name@Example.com ');
+  });
+  it('reads common addresses as email', () => {
+    expect(isEmailLike('a@b.co')).toBe(true);
+    expect(isEmailLike('first.last+tag@mail.example.org')).toBe(true);
+    expect(isEmailLike('a b@c.co')).toBe(false);
+    expect(isEmailLike('@c.co')).toBe(false);
+    expect(isEmailLike('')).toBe(false);
+  });
+  it('keeps exactly 6 digits from a pasted code', () => {
+    expect(cleanCode('123 456')).toBe('123456');
+    expect(cleanCode('1234567')).toBe('123456');
   });
 });

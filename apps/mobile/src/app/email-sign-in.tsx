@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native';
 
 import { authController } from '@/auth';
 import { cleanCode, createEmailCodeFlow, emailCodeActions } from '@/auth/email-code-flow';
@@ -45,11 +45,26 @@ export default function EmailSignInScreen() {
     if (next.length === 6) void flow.submitCode(next);
   }
 
+  // Back on the code step returns to the email step, never out of the screen mid-flow.
+  function backToEmail() {
+    setCode('');
+    setEmail(state.email);
+    flow.changeEmail();
+  }
   const onCode = state.step === 'code';
+  useEffect(() => {
+    if (!onCode) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      backToEmail();
+      return true;
+    });
+    return () => subscription.remove();
+  });
+
   return (
     <Screen
       title={onCode ? 'Check your email' : 'Continue with email'}
-      back
+      back={onCode ? backToEmail : true}
       footer={
         onCode ? (
           <PrimaryButton
@@ -114,15 +129,7 @@ export default function EmailSignInScreen() {
               disabled={state.busy || resendInMs > 0}
               onPress={() => void flow.resend()}
             />
-            <TextButton
-              label="Use a different email"
-              disabled={state.busy}
-              onPress={() => {
-                setCode('');
-                setEmail(state.email);
-                flow.changeEmail();
-              }}
-            />
+            <TextButton label="Use a different email" disabled={state.busy} onPress={backToEmail} />
           </View>
         )}
       </View>
