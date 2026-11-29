@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { Collection } from '../store/collection';
-import type { SendResult } from './invite-flow';
+import type { SendResult } from './resend';
 
 /**
  * One row per person Twring has seen signed in, for the one reminder to connect an agent
