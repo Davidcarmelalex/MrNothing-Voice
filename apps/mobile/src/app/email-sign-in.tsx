@@ -31,7 +31,9 @@ export default function EmailSignInScreen() {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [, tick] = useState(0);
-  const waiting = state.resendInMs > 0;
+  // Read fresh: the snapshot only changes on flow events, not as time passes.
+  const resendInMs = flow.state().resendInMs;
+  const waiting = resendInMs > 0;
 
   // Refresh the countdown once a second while "Send again" is waiting.
   useEffect(() => {
@@ -43,8 +45,6 @@ export default function EmailSignInScreen() {
   useEffect(() => {
     if (state.error !== undefined) playCallFeedback('error');
   }, [state.error]);
-
-  const resendInMs = flow.state().resendInMs;
 
   function changeCode(text: string) {
     const next = cleanCode(text);
