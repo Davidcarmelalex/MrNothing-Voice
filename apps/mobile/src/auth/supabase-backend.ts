@@ -63,10 +63,6 @@ function parseStored(raw: string | null): Session | null {
   }
 }
 
-/**
- * Supabase Auth behind the controller's `AuthBackend` (ADR-021). No native modules. `readStored`
- * returns the raw session Supabase keeps in its storage, for starting offline.
- */
 function codeErrorKind(error: AuthError): AuthBackendError['kind'] {
   if (isAuthRetryableFetchError(error)) return 'network';
   const code = (error as { code?: string }).code;
@@ -81,6 +77,10 @@ function codeErrorKind(error: AuthError): AuthBackendError['kind'] {
   return 'rejected';
 }
 
+/**
+ * Supabase Auth behind the controller's `AuthBackend` (ADR-021). No native modules. `readStored`
+ * returns the raw session Supabase keeps in its storage, for starting offline.
+ */
 export function supabaseBackend(
   auth: SupabaseClient['auth'],
   readStored?: () => Promise<string | null>,
