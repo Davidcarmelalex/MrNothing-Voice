@@ -40,12 +40,13 @@ export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Pr
           }
           break;
         case 'microphone': {
-          // status() cannot tell a denial from "never asked" on Android, so always try the prompt
-          // and fall back to system settings: the button must never do nothing.
+          // status() cannot tell a denial from "never asked" on Android, so always try the prompt.
+          // Open system settings only when blocked: a person who just tapped "Don't allow" is not
+          // thrown into Settings. A second tap re-prompts, and Android's second decline comes back
+          // as blocked, so the button never does nothing twice.
           const result = await microphonePermission.request();
           const stuck =
             result === 'blocked' ||
-            result === 'denied' ||
             (result === 'undetermined' && (await microphonePermission.status()) === 'blocked');
           if (stuck) await Linking.openSettings();
           break;
