@@ -6,6 +6,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { agentCache, OFFLINE_SAVED_AGENTS } from '@/agents/agent-cache';
 import { homeRow } from '@/agents/home-rows';
 import { twringApi } from '@/api';
+import { useAuth } from '@/auth';
 import { startCall } from '@/call/start';
 import { Avatar } from '@/components/Avatar';
 import { TwringLockup } from '@/components/Brand';
@@ -18,9 +19,19 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
 import { Skeleton } from '@/components/Skeleton';
 import { mobileEnv } from '@/config/env';
+import { REDESIGN } from '@/config/redesign';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { STATUS_POLL_MS, useResource } from '@/hooks/useResource';
-import { onboardingSeen, shouldShowOnboarding } from '@/onboarding/state';
+import {
+  firstRunDecision,
+  firstRunShownThisRun,
+  firstRunUser,
+  loadOnboardingSeen,
+  noteFirstRunShown,
+  onboardingSeen,
+  rememberOnboardingSeen,
+  shouldShowOnboarding,
+} from '@/onboarding/state';
 import { unseenMissed } from '@/ring/missed';
 import { markMissedSeen, missedLastSeen } from '@/ring/missed-seen';
 import { radius, space, type, usePalette } from '@/theme/tokens';
@@ -63,11 +74,45 @@ export default function AgentsScreen() {
   const agents = useResource(load, { pollMs: STATUS_POLL_MS, cache: savedAgents });
   const chats = useChatList();
   const [missed, markSeen] = useUnseenMissed();
+  const auth = useAuth();
+  const userId = firstRunUser(auth);
+  const [firstRunSeen, setFirstRunSeen] = useState<boolean | undefined>(undefined);
   useEffect(() => {
-    // Only a fresh list decides onboarding: a saved one may be out of date.
-    if (agents.data && !agents.stale && shouldShowOnboarding(agents.data.length, onboardingSeen()))
+    if (!REDESIGN || userId === undefined) return;
+    let live = true;
+    void loadOnboardingSeen(userId).then((value) => {
+      if (live) setFirstRunSeen(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+  useEffect(() => {
+    if (!REDESIGN) {
+      // Only a fresh list decides onboarding: a saved one may be out of date.
+      if (
+        agents.data &&
+        !agents.stale &&
+        shouldShowOnboarding(agents.data.length, onboardingSeen())
+      )
+        router.replace('/onboarding');
+      return;
+    }
+    if (userId === undefined) return;
+    const decision = firstRunDecision({
+      agentCount: agents.data?.length,
+      stale: agents.stale,
+      seen: firstRunSeen,
+      shownThisRun: firstRunShownThisRun(),
+    });
+    if (decision === 'show') {
+      noteFirstRunShown();
       router.replace('/onboarding');
-  }, [agents.data, agents.stale]);
+    } else if (decision === 'skip-and-remember') {
+      rememberOnboardingSeen(userId);
+      setFirstRunSeen(true);
+    }
+  }, [agents.data, agents.stale, firstRunSeen, userId]);
   if (!mobileEnv.ok)
     return (
       <Screen title="Twring">

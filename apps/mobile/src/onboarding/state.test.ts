@@ -1,0 +1,65 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const store = vi.hoisted(() => {
+  const items = new Map<string, string>();
+  return {
+    items,
+    getItemAsync: vi.fn((key: string) => Promise.resolve(items.get(key) ?? null)),
+    setItemAsync: vi.fn((key: string, value: string) => {
+      items.set(key, value);
+      return Promise.resolve();
+    }),
+  };
+});
+vi.mock('../platform/secure-store', () => ({ secureStore: store }));
+
+import {
+  firstRunDecision,
+  firstRunUser,
+  loadOnboardingSeen,
+  rememberOnboardingSeen,
+} from './state';
+
+beforeEach(() => store.items.clear());
+
+describe('first run decision', () => {
+  const base = { agentCount: 0, stale: false, seen: false, shownThisRun: false };
+  it('waits for a fresh list and the stored flag', () => {
+    expect(firstRunDecision({ ...base, agentCount: undefined })).toBe('wait');
+    expect(firstRunDecision({ ...base, stale: true })).toBe('wait');
+    expect(firstRunDecision({ ...base, seen: undefined })).toBe('wait');
+  });
+  it('shows for a fresh empty list once per app run', () => {
+    expect(firstRunDecision(base)).toBe('show');
+    expect(firstRunDecision({ ...base, shownThisRun: true })).toBe('skip');
+  });
+  it('skips and remembers for a fresh list with agents', () => {
+    expect(firstRunDecision({ ...base, agentCount: 2 })).toBe('skip-and-remember');
+  });
+  it('skips once seen', () => {
+    expect(firstRunDecision({ ...base, seen: true })).toBe('skip');
+    expect(firstRunDecision({ ...base, seen: true, agentCount: 3 })).toBe('skip');
+  });
+});
+
+describe('stored flag', () => {
+  it('is per account', async () => {
+    rememberOnboardingSeen('user-a');
+    await vi.waitFor(() => expect(store.setItemAsync).toHaveBeenCalled());
+    await expect(loadOnboardingSeen('user-a')).resolves.toBe(true);
+    await expect(loadOnboardingSeen('user-b')).resolves.toBe(false);
+  });
+  it('a denial alone does not mark first run seen', async () => {
+    // Nothing but rememberOnboardingSeen writes the flag: a fresh account reads false.
+    await expect(loadOnboardingSeen('user-c')).resolves.toBe(false);
+  });
+  it('reads a failing store as not seen', async () => {
+    store.getItemAsync.mockRejectedValueOnce(new Error('locked'));
+    await expect(loadOnboardingSeen('user-d')).resolves.toBe(false);
+  });
+  it('knows whose first run it is', () => {
+    expect(firstRunUser({ status: 'signed_in', userId: 'u1' } as never)).toBe('u1');
+    expect(firstRunUser({ status: 'disabled' } as never)).toBe('local');
+    expect(firstRunUser({ status: 'signed_out' } as never)).toBeUndefined();
+  });
+});

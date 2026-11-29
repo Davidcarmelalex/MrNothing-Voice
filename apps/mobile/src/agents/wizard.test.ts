@@ -1,6 +1,8 @@
 import type { Agent, ConnectionTestResponse } from '@twring/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('../platform/secure-store', () => ({ secureStore: {} }));
+
 import type { TwringApi } from '../api/client';
 import { shouldShowOnboarding } from '../onboarding/state';
 

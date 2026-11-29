@@ -41,8 +41,16 @@ vi.mock('@/hooks/useResource', () => ({
   STATUS_POLL_MS: 1,
   useResource: () => ({ ...mocks.resource, reload: () => undefined }),
 }));
+vi.mock('@/auth', () => ({ useAuth: () => ({ status: 'signed_in', userId: 'u1' }) }));
+vi.mock('@/config/redesign', () => ({ REDESIGN: false }));
 vi.mock('@/onboarding/state', () => ({
+  firstRunDecision: () => 'wait',
+  firstRunShownThisRun: () => false,
+  firstRunUser: () => undefined,
+  loadOnboardingSeen: () => Promise.resolve(false),
+  noteFirstRunShown: () => undefined,
   onboardingSeen: () => false,
+  rememberOnboardingSeen: () => undefined,
   shouldShowOnboarding: () => true,
 }));
 vi.mock('@/ring/missed', () => ({ unseenMissed: () => [] }));
