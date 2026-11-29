@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { authController } from '@/auth';
-import { createEmailCodeFlow } from '@/auth/email-code-flow';
+import { cleanCode, createEmailCodeFlow } from '@/auth/email-code-flow';
 import { ErrorNotice } from '@/components/ErrorNotice';
 import { Field } from '@/components/Field';
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -45,11 +45,11 @@ export default function EmailSignInScreen() {
   }, [state.error]);
 
   const resendInMs = flow.state().resendInMs;
-  const digits = code.replace(/\D/g, '');
 
   function changeCode(text: string) {
-    setCode(text);
-    if (text.replace(/\D/g, '').length === 6) void flow.submitCode(text);
+    const next = cleanCode(text);
+    setCode(next);
+    if (next.length === 6) void flow.submitCode(next);
   }
 
   const onCode = state.step === 'code';
@@ -61,7 +61,7 @@ export default function EmailSignInScreen() {
         onCode ? (
           <PrimaryButton
             label="Sign in"
-            disabled={state.busy || digits.length < 6}
+            disabled={state.busy || code.length < 6}
             onPress={() => void flow.submitCode(code)}
           />
         ) : (
@@ -87,7 +87,7 @@ export default function EmailSignInScreen() {
             keyboardType="number-pad"
             textContentType="oneTimeCode"
             autoComplete="one-time-code"
-            maxLength={6}
+            maxLength={12}
             autoFocus
           />
         ) : (

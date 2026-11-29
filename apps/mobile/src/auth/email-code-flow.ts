@@ -1,6 +1,11 @@
 /** How long "Send again" stays off after a code goes out. */
 export const RESEND_AFTER_MS = 60_000;
 
+/** What a typed or pasted code means: digits only, the first 6. "123 456" and "12-34-56" both work. */
+export function cleanCode(text: string): string {
+  return text.replace(/\D/g, '').slice(0, 6);
+}
+
 type State = {
   step: 'email' | 'code';
   email: string;

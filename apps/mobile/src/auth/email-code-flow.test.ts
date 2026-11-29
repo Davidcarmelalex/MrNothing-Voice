@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createEmailCodeFlow, RESEND_AFTER_MS } from './email-code-flow';
+import { cleanCode, createEmailCodeFlow, RESEND_AFTER_MS } from './email-code-flow';
 
 describe('email code flow', () => {
   it('moves to the code step after the email is sent, with a 60 s resend wait', async () => {
@@ -88,5 +88,13 @@ describe('email code flow', () => {
     await flow.submitEmail('a@x.co');
     flow.changeEmail();
     expect(flow.state()).toMatchObject({ step: 'email', email: 'a@x.co' });
+  });
+});
+
+describe('cleanCode', () => {
+  it('keeps the first 6 digits of a pasted code', () => {
+    expect(cleanCode('123 456')).toBe('123456');
+    expect(cleanCode('12-34-56')).toBe('123456');
+    expect(cleanCode('1234567')).toBe('123456');
   });
 });
