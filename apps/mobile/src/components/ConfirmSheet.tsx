@@ -1,0 +1,54 @@
+import { StyleSheet, Text, View } from 'react-native';
+
+import { space, type, usePalette } from '@/theme/tokens';
+
+import { GhostButton } from './GhostButton';
+import { PrimaryButton } from './PrimaryButton';
+import { Sheet } from './Sheet';
+import { TextButton } from './TextButton';
+
+export interface ConfirmSheetProps {
+  visible: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  /** `danger` for anything that deletes or discards. */
+  tone?: 'accent' | 'danger';
+  /** Disables both buttons while the action runs. */
+  busy?: boolean;
+  cancelLabel?: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/** Every "are you sure" in the app: the same sheet, the action first, Cancel under it. */
+export function ConfirmSheet({
+  visible,
+  title,
+  message,
+  confirmLabel,
+  tone = 'danger',
+  busy = false,
+  cancelLabel = 'Cancel',
+  onConfirm,
+  onCancel,
+}: ConfirmSheetProps) {
+  const palette = usePalette();
+  return (
+    <Sheet visible={visible} title={title} onClose={onCancel}>
+      <Text style={[type.body, { color: palette.textSecondary }]}>{message}</Text>
+      <View testID="confirm-actions" style={styles.actions}>
+        {tone === 'danger' ? (
+          <GhostButton label={confirmLabel} tone="danger" disabled={busy} onPress={onConfirm} />
+        ) : (
+          <PrimaryButton label={confirmLabel} disabled={busy} onPress={onConfirm} />
+        )}
+        <TextButton label={cancelLabel} disabled={busy} onPress={onCancel} />
+      </View>
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  actions: { flexDirection: 'column', gap: space.sm, paddingTop: space.xl },
+});

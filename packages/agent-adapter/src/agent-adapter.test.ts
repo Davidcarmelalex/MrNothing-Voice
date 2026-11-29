@@ -7,7 +7,13 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import type { Sleep } from './adapter';
-import { DEMO_FALLBACKS, FakeAgentAdapter, fakeReply, toDeltas } from './fake-agent';
+import {
+  DEMO_FALLBACKS,
+  FakeAgentAdapter,
+  fakeReply,
+  TEST_RING_TURN,
+  toDeltas,
+} from './fake-agent';
 import { RepeatAgentAdapter } from './repeat-agent';
 import {
   AgentStreamGuard,
@@ -211,5 +217,19 @@ describe('AgentStreamGuard', () => {
     expect(guard.accept({ type: 'nope', event_id: 'd', turn_id: 'turn_1' } as never)).toEqual(
       malformed,
     );
+  });
+});
+
+describe('test ring and public demo scripts', () => {
+  it('answers the test ring with a short line', () => {
+    expect(fakeReply(TEST_RING_TURN, 1).text).toBe(
+      "Your phone rings fine. That's the test done, so you can hang up.",
+    );
+  });
+
+  it('the public demo ignores the simulate phrases', () => {
+    expect(fakeReply('simulate silence', 1, { publicDemo: true }).silent).toBeUndefined();
+    expect(fakeReply('simulate a failure', 1, { publicDemo: true }).fail).toBeUndefined();
+    expect(fakeReply('simulate silence', 1).silent).toBe(true);
   });
 });

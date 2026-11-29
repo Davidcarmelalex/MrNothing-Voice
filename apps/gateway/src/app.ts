@@ -46,7 +46,9 @@ import { registerPublicPages, type PublicPagesConfig } from './pages/public-page
 import { toSafeError } from './redact';
 import { registerLanguageRoutes } from './language/routes';
 import type { LanguageRepository } from './language/store';
+import type { DailyLimits } from './calls/daily-limits';
 import { registerRingRoutes } from './ring/routes';
+import { registerTestRingRoute } from './ring/test-ring';
 import { connectorReplacedNotifier } from './selfhost/connector-replaced';
 import { registerSelfhostRoutes, type SelfhostRoutesOptions } from './selfhost/routes';
 import { registerThreadRoutes } from './threads/routes';
@@ -172,6 +174,8 @@ export interface BuildAppOptions {
     service: RingService;
     connectorRatePerMinute: number;
     writeRatePerMinute: number;
+    /** `POST /v1/ring/test` (redesign spec 5.5); off when absent. */
+    testRings?: Pick<DailyLimits, 'admit'>;
   };
   /** Mounts `GET/PUT /v1/me/language`, the language each person speaks (ADR-036). */
   language?: { store: LanguageRepository; writeRatePerMinute: number };
@@ -643,6 +647,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       }),
       ...(userFor !== undefined && { userFor }),
     });
+    if (ring.testRings !== undefined) {
+      registerTestRingRoute(app, {
+        ring: ring.service,
+        limits: ring.testRings,
+        ...(userFor !== undefined && { userFor }),
+      });
+    }
   }
   if (language !== undefined) {
     registerLanguageRoutes(app, {

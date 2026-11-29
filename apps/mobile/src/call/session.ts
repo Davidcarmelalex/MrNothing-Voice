@@ -17,6 +17,7 @@ import {
 } from '@/platform/call-service';
 import { playCallFeedback } from '@/platform/haptics';
 import { microphonePermission } from '@/platform/microphone';
+import { recordPerf } from '@/observability/perf';
 
 import { createCallApi } from './api';
 import { AudioRoutes, type AudioRouteState } from './audio-routes';
@@ -26,6 +27,7 @@ import { DeviceReporter } from './device-report';
 import { feedbackFor } from './feedback';
 import { LiveKitCallTransport } from './livekit-transport';
 import { systemTimers } from './timers';
+import { rememberLiveKitUrl } from './warmup';
 
 let controller: CallController | undefined;
 /** Unregisters what the current controller hooked into the app (listeners, sign-out hook). */
@@ -55,10 +57,14 @@ export function callController(): CallController | undefined {
     }),
     approvalApi: twringApi()!,
     createTransport: () => new LiveKitCallTransport(),
+    rememberMedia: (url) => rememberLiveKitUrl(activeServerUrl(), url),
     microphone: microphonePermission,
     background: callBackgroundService,
     timers: systemTimers,
     telemetry: (event) => {
+      if (event.event === 'media_connected' && event.t_ms !== undefined) {
+        recordPerf({ name: 'perf.call_connect_ms', ms: event.t_ms });
+      }
       callBreadcrumb(event);
       if (__DEV__) console.info('[call]', JSON.stringify(event));
     },

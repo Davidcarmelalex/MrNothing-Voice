@@ -55,7 +55,7 @@ import { Icon } from '@/components/Icon';
 import { Waveform } from '@/components/Waveform';
 import { goBack, Screen } from '@/components/Screen';
 import { TextButton } from '@/components/TextButton';
-import { space, type, usePalette, radius } from '@/theme/tokens';
+import { space, type, usePalette, radius, callPalette } from '@/theme/tokens';
 import { font } from '@/theme/fonts';
 import { defaultVoiceFor, voiceLanguageNote, voicesForLanguage } from '@/language/language';
 import { currentLanguage, languageStore, useSpeakerLanguage } from '@/language/store';
@@ -406,7 +406,7 @@ function HeroChoice({
     >
       {selected && (
         <LinearGradient
-          colors={['rgba(25,214,242,0.08)', 'rgba(25,214,242,0.01)']}
+          colors={[palette.accentTint, palette.accentFade]}
           style={StyleSheet.absoluteFill}
         />
       )}
@@ -1107,7 +1107,7 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: radius.sm,
     borderWidth: 1,
-    backgroundColor: 'rgba(25,214,242,0.08)',
+    backgroundColor: callPalette.accentTint,
     alignItems: 'center',
     justifyContent: 'center',
   },

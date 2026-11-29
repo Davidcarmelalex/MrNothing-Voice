@@ -63,6 +63,8 @@ esac
 # Exported explicitly so they win over apps/mobile/.env.local (a local dev gateway).
 export APP_VARIANT="$VARIANT"
 export EXPO_PUBLIC_CORD_ENV="$VARIANT"
+# The redesigned screens: on for staging device tests, off in production until the last slice.
+if [ "$VARIANT" = "staging" ]; then export EXPO_PUBLIC_REDESIGN=1; else export EXPO_PUBLIC_REDESIGN=0; fi
 export EXPO_PUBLIC_API_BASE_URL="$API_BASE_URL"
 export EXPO_PUBLIC_SUPABASE_URL="$SUPABASE_URL"
 export EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"

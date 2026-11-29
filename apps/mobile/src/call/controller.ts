@@ -96,6 +96,8 @@ export interface CallControllerDeps {
   /** Development builds surface illegal transitions loudly (§13). */
   onInvalidTransition?: (state: CallState, event: CallEvent) => void;
   timeouts?: Partial<typeof CALL_TIMEOUTS>;
+  /** Told the media URL of each created (or answered) call, so the next press-in can warm it. */
+  rememberMedia?: (url: string) => void;
 }
 
 /**
@@ -403,9 +405,9 @@ export class CallController {
       this.fail('MIC_PERMISSION_DENIED');
       return abandon();
     }
-    // Ask for the ongoing-call notification now, while the caller is looking; denial is fine.
-    await this.deps.background?.prepare();
-    if (!this.current(attempt)) return abandon();
+    // Ask for the ongoing-call notification now, while the caller is looking; denial is fine. The
+    // call is created meanwhile (the slow part); media waits for the answer further down.
+    const backgroundReady = this.askNotificationPermission();
 
     let session;
     const prepare = deadline(attempt.signal, this.timeouts.prepareMs, this.deps.timers);
@@ -439,7 +441,13 @@ export class CallController {
       void this.endOnServer(session.call_id);
       return;
     }
+    // Media waits for the prompt. A hang-up or failure during it is already handled: if the call id
+    // was known before the abort, release() ended the server call; if the abort came before create
+    // resolved, the not-current check right after create ended it. Nothing more to end here.
+    await backgroundReady;
+    if (!this.current(attempt)) return;
     this.dispatch({ type: 'SESSION_CREATED', callId: session.call_id });
+    this.deps.rememberMedia?.(session.livekit.url);
     this.track('session_created');
     // Start the microphone|phoneCall foreground service now, while the app is still visible:
     // Android 14+ grants while-in-use mic access only to a service started in the foreground, so
@@ -934,6 +942,15 @@ export class CallController {
       ]);
     })();
     return this.cleanup;
+  }
+
+  /** Resolves once the notification prompt is answered; never rejects (a failed prompt is a denial). */
+  private async askNotificationPermission(): Promise<void> {
+    try {
+      await this.deps.background?.prepare();
+    } catch {
+      this.track('background_prepare_failed');
+    }
   }
 
   private startBackground(): void {

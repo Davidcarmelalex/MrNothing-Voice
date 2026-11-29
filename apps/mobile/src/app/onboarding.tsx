@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
   lockup: { alignItems: 'flex-start' },
   wave: { minHeight: 170, alignItems: 'center', justifyContent: 'center' },
   copy: { gap: space.md },
-  title: { fontSize: 38, letterSpacing: -1.3 },
+  title: { ...type.hero },
   body: { lineHeight: 22.5 },
   footer: { gap: space.xl },
   pagination: { flexDirection: 'row', gap: 6 },

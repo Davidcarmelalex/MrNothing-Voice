@@ -1,8 +1,10 @@
+import { TEST_RING_TURN } from '@twring/agent-adapter';
 import {
   answeredTurnText,
   CONNECTOR_APPROVAL_MAX_WAIT_S,
   connectorApprovalCreateSchema,
   connectorEndpointUrl,
+  DEMO_AGENT_ID,
   connectorMessageRequestSchema,
   connectorWordsRequestSchema,
   declineRequestSchema,
@@ -129,7 +131,7 @@ function sendError(
 }
 
 /** What the connector prints for each refusal. */
-const REFUSALS: Record<RingRefusal, [number, string]> = {
+export const REFUSALS: Record<RingRefusal, [number, string]> = {
   agent_not_saved: [
     404,
     "This agent isn't saved in your Twring app yet. In the app choose Add agent, then On my computer, and pick it.",
@@ -914,7 +916,10 @@ export function registerRingRoutes(app: FastifyInstance, options: RingRoutesOpti
           break;
       }
       const { invite } = claim;
-      if (invite.connector_id === undefined) {
+      // A test ring (POST /v1/ring/test) is answered as a call to the demo line, not a chat. Only
+      // that route can create an invite for the demo line (RingService refuses it for any agent).
+      const testRing = invite.agent_id === DEMO_AGENT_ID;
+      if (invite.connector_id === undefined && !testRing) {
         let answered = false;
         try {
           if (options.threads === undefined)
@@ -954,14 +959,16 @@ export function registerRingRoutes(app: FastifyInstance, options: RingRoutesOpti
           request,
           reply,
           invite.agent_id,
-          {
-            openingTurn: answeredTurnText(invite.reason, { spoken: openingLine !== '' }),
-            ...(openingLine !== '' && { openingLine }),
-            ...(invite.session_ref !== undefined &&
-              sessionRefSchema.safeParse(invite.session_ref).success && {
-                resumeRef: invite.session_ref,
-              }),
-          },
+          testRing
+            ? { openingTurn: TEST_RING_TURN }
+            : {
+                openingTurn: answeredTurnText(invite.reason, { spoken: openingLine !== '' }),
+                ...(openingLine !== '' && { openingLine }),
+                ...(invite.session_ref !== undefined &&
+                  sessionRefSchema.safeParse(invite.session_ref).success && {
+                    resumeRef: invite.session_ref,
+                  }),
+              },
           (code) => {
             refused = refusedNote(code);
           },

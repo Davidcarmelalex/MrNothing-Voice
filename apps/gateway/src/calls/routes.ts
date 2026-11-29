@@ -6,6 +6,8 @@ import {
   AUDIO_UNREACHABLE_MESSAGE,
   type ConnectorEndpoint,
   callIdSchema,
+  DEMO_AGENT_ID,
+  DEMO_CALLS_PER_DAY,
   callFeedbackRequestSchema,
   type SendCallTranscriptResponse,
   createCallRequestSchema,
@@ -31,6 +33,7 @@ import type { FeedbackStore } from './feedback-store';
 import type { RefusalCounter } from './refusal-counter';
 
 import type { Admission, DailyLimits } from './daily-limits';
+import { demoLineCall, isTestRingCall, type DemoLine } from './demo-line';
 import {
   agentOwner,
   CallCreateError,
@@ -75,6 +78,8 @@ export interface CallRoutesOptions {
   allowTestLine?: boolean;
   /** Per-user daily allowance; unlimited when absent. */
   dailyLimits?: DailyLimits;
+  /** The built-in demo line (redesign spec 5.4). Off when absent. */
+  demoLine?: DemoLine;
   /**
    * Where a `cord-connector` agent's computer stands right now (ADR-023). Checked before the
    * daily allowance, so a call to an offline computer is refused without being counted.
@@ -213,7 +218,19 @@ export function registerCallRoutes(app: FastifyInstance, options: CallRoutesOpti
   };
 
   const start: CallStarter = async (request, reply, agentId, extras, onRefused) => {
-    const created = await attempt(request, reply, agentId, extras);
+    const demo = await admitDemo(request, reply, agentId, extras);
+    if (demo === 'refused') {
+      onRefused?.('demo_limit_reached');
+      await options.refusals?.count('demo_limit_reached').catch(() => undefined);
+      return undefined;
+    }
+    let created: CreateCallResponse | undefined;
+    try {
+      created = await attempt(request, reply, agentId, extras);
+    } finally {
+      // Any refusal or failure after the demo was counted gives the demo call back.
+      if (created === undefined) await demo?.refund().catch(() => undefined);
+    }
     const refused = refusals.get(reply);
     if (created === undefined && refused !== undefined) {
       onRefused?.(refused);
@@ -226,6 +243,45 @@ export function registerCallRoutes(app: FastifyInstance, options: CallRoutesOpti
       });
     }
     return created;
+  };
+
+  /** Counts a demo call (not a test-ring answer) against the account's demo calls today. */
+  const admitDemo = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    agentId: string | undefined,
+    extras: SavedAgentExtras | undefined,
+  ): Promise<{ refund(): Promise<void> } | 'refused' | undefined> => {
+    const line = options.demoLine;
+    if (line === undefined || agentId !== DEMO_AGENT_ID || isTestRingCall(extras)) {
+      return undefined;
+    }
+    const userId = userFor(request);
+    let admission: Admission;
+    try {
+      admission = await line.limits.admit(userId);
+    } catch (error) {
+      // A broken counter must not stop the demo: logged, call admitted uncounted.
+      request.log.warn(
+        { event: 'demo_limit_unavailable', err: toSafeError(error) },
+        'demo count unavailable',
+      );
+      return undefined;
+    }
+    if (!admission.admitted) {
+      const body: ErrorResponse = {
+        error: {
+          code: 'demo_limit_reached',
+          message: `You've had today's ${DEMO_CALLS_PER_DAY} demo calls. Connect your own agent to keep talking.`,
+          request_id: request.id,
+          resets_at: admission.resetsAt.toISOString(),
+        },
+      };
+      void reply.code(429).send(body);
+      return 'refused';
+    }
+    const day = admission.day;
+    return { refund: () => line.limits.refund(userId, day) };
   };
 
   const attempt: CallStarter = async (request, reply, agentId, extras) => {
@@ -248,7 +304,10 @@ export function registerCallRoutes(app: FastifyInstance, options: CallRoutesOpti
     }
     const erasures = registry.erasureCount(userId);
     let agent: SavedAgentCall | undefined;
-    if (agentId !== undefined) {
+    if (agentId === DEMO_AGENT_ID && options.demoLine !== undefined) {
+      // Twring's own scripted line: no saved agent, no computer, no tools.
+      agent = demoLineCall(userId, extras);
+    } else if (agentId !== undefined) {
       if (options.resolveAgent === undefined) {
         return refuse(
           reply,

@@ -11,6 +11,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { useAuth } from '@/auth';
 import { checkAccess, useAccess, useAccessIdentity } from '@/access/store';
 import { mobileEnv } from '@/config/env';
+import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
 import { callBackgroundService } from '@/platform/call-service';
 import { ringState, useRingCoordinator } from '@/ring/service';
@@ -37,6 +38,11 @@ initSentry(mobileEnv);
 void callBackgroundService.stop().catch(() => undefined);
 // Keep the splash up until the stored session is read, so no protected screen flashes (ADR-021).
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+// Staging and development builds print app-feel timings (adb logcat, ReactNativeJS); production
+// keeps them in memory only.
+if (!mobileEnv.ok || mobileEnv.env.CORD_ENV !== 'production') {
+  setPerfSink((sample) => console.info('[perf]', JSON.stringify(sample)));
+}
 
 function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
@@ -69,7 +75,20 @@ function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (!loading && !accessPending && fontsReady) SplashScreen.hide();
+    if (fontsReady) startupMark('fonts');
+  }, [fontsReady]);
+  useEffect(() => {
+    if (!loading) startupMark('auth');
+  }, [loading]);
+  useEffect(() => {
+    if (signedIn && !accessPending) startupMark('access');
+  }, [signedIn, accessPending]);
+
+  useEffect(() => {
+    if (!loading && !accessPending && fontsReady) {
+      SplashScreen.hide();
+      startupDone();
+    }
   }, [loading, accessPending, fontsReady]);
 
   // Crash reports carry only a hash of the signed-in user.

@@ -142,13 +142,42 @@ class CordCallServiceModule : Module() {
       val manager = context.getSystemService(NotificationManager::class.java)
       val fullScreen =
         if (Build.VERSION.SDK_INT >= 34) manager?.canUseFullScreenIntent() ?: false else true
+      val channel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        manager?.getNotificationChannel(Ring.CHANNEL_ID)
+      } else {
+        null
+      }
       val channelOn = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-        manager?.getNotificationChannel(Ring.CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+        channel?.importance != NotificationManager.IMPORTANCE_NONE
+      val power = context.getSystemService(PowerManager::class.java)
       mapOf(
         "notifications" to NotificationManagerCompat.from(context).areNotificationsEnabled(),
         "fullScreen" to fullScreen,
         "channel" to channelOn,
+        "battery" to (power?.isIgnoringBatteryOptimizations(context.packageName) ?: false),
+        // The user's own "Override Do Not Disturb" on the ring channel: no policy permission needed.
+        "dndBypass" to (channel?.canBypassDnd() ?: false),
       )
+    }
+
+    /** The app's own settings page: Battery > Unrestricted lives there on every Android 12+ phone. */
+    Function("openAppSettings") {
+      context.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+    }
+
+    /** The "Incoming agent calls" channel page, where "Override Do Not Disturb" is. */
+    Function("openRingChannelSettings") {
+      val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+          .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+          .putExtra(Settings.EXTRA_CHANNEL_ID, Ring.CHANNEL_ID)
+      } else {
+        notificationSettingsIntent()
+      }
+      context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Android 14+: the "Full screen notifications" page for this app. */

@@ -7,7 +7,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { usePalette, radius } from '@/theme/tokens';
+import { usePalette, radius, callPalette } from '@/theme/tokens';
 
 interface Props {
   value: boolean;
@@ -39,7 +39,7 @@ export function Toggle({ value, onValueChange, disabled, accessibilityLabel }: P
       style={[
         styles.track,
         {
-          backgroundColor: value ? palette.accent : 'rgba(255,255,255,0.15)',
+          backgroundColor: value ? palette.accent : palette.borderStrong,
           opacity: disabled ? 0.5 : 1,
         },
       ]}
@@ -57,6 +57,6 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: radius.pill,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: callPalette.textPrimary,
   },
 });

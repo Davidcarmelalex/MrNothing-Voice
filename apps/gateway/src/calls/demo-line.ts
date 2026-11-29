@@ -1,0 +1,40 @@
+import { FakeAgentAdapter, TEST_RING_TURN } from '@twring/agent-adapter';
+import { DEMO_AGENT_ID, DEMO_CALL_MAX_S, TEST_RING_CALL_MAX_S } from '@twring/contracts';
+
+import { DEEPGRAM_DEFAULT_VOICE_ID } from '../agents/voices';
+
+import type { DailyLimits } from './daily-limits';
+import type { SavedAgentCall, SavedAgentExtras } from './registry';
+
+export const DEMO_AGENT_NAME = 'Twring demo';
+export const TEST_RING_AGENT_NAME = 'Twring test';
+
+/**
+ * The built-in demo line (redesign spec 5.4, owner decision D1: scripted). Every account can call
+ * it without saving an agent. It runs the scripted demo agent: no model, no tools, and it says it
+ * is a demo. Twring never calls an agent's tools (rule 2); this agent has none.
+ */
+export interface DemoLine {
+  /** Demo calls per account per UTC day (DEMO_CALLS_PER_DAY); test-ring calls are not counted. */
+  limits: Pick<DailyLimits, 'admit' | 'refund'>;
+}
+
+export function isTestRingCall(extras?: SavedAgentExtras): boolean {
+  return extras?.openingTurn === TEST_RING_TURN;
+}
+
+export function demoLineCall(userId: string, extras?: SavedAgentExtras): SavedAgentCall {
+  const testRing = isTestRingCall(extras);
+  return {
+    userId,
+    agentId: DEMO_AGENT_ID,
+    agentName: testRing ? TEST_RING_AGENT_NAME : DEMO_AGENT_NAME,
+    protocol: 'cord-rest',
+    voiceId: DEEPGRAM_DEFAULT_VOICE_ID,
+    keyterms: [],
+    createAgent: () => Promise.resolve(new FakeAgentAdapter({ publicDemo: true })),
+    // The demo greets first, like a real line; the test ring says its one line.
+    openingTurn: testRing ? TEST_RING_TURN : 'hello',
+    maxDurationS: testRing ? TEST_RING_CALL_MAX_S : DEMO_CALL_MAX_S,
+  };
+}

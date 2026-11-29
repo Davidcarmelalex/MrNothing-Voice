@@ -51,7 +51,7 @@ import { DECLINE_NOTE_MAX, parsePush } from '@/ring/protocol';
 import { answerDeviceId, markRingHandled, setShowingInvite } from '@/ring/service';
 import { chatAnswerRoute } from '@/ring/answer-route';
 import { font } from '@/theme/fonts';
-import { callPalette as palette, radius, space, type } from '@/theme/tokens';
+import { callPalette as palette, radius, space, type, glow } from '@/theme/tokens';
 
 /** How long "Missed call" / "Answered on another device" stays before the screen closes. */
 const ENDED_LINGER_MS = 2500;
@@ -554,13 +554,12 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   name: {
-    fontFamily: font.display,
-    fontSize: 38,
+    ...type.hero,
     letterSpacing: -1.4,
     color: palette.textPrimary,
     textAlign: 'center',
     // A dark halo lifts the thin letters off the white wave lines.
-    textShadowColor: '#000000',
+    textShadowColor: palette.background,
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 14,
     paddingHorizontal: 14,
@@ -632,8 +631,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  answerRound: { backgroundColor: palette.accent, boxShadow: '0 0 24px rgba(25,214,242,0.6)' },
-  declineRound: { backgroundColor: palette.danger, boxShadow: '0 0 18px rgba(255,77,94,0.33)' },
+  answerRound: { backgroundColor: palette.accent, boxShadow: glow.accent },
+  declineRound: { backgroundColor: palette.danger, boxShadow: glow.danger },
   answerPulse: {
     position: 'absolute',
     top: -7,

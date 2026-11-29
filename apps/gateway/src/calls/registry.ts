@@ -140,6 +140,8 @@ export interface SavedAgentCall {
   openingTurn?: string;
   /** The ring message spoken before the agent's streamed reply. */
   openingLine?: string;
+  /** Caps this one call below CALL_MAX_DURATION_S (the demo line and test ring). */
+  maxDurationS?: number;
 }
 
 /** Who owns the agent a call is to: the caller, or the owner of a shared server agent. */
@@ -626,7 +628,7 @@ export class CallRegistry {
     // The providers hold what they need; the record keeps no plaintext key from here on.
     delete record.speech;
     const createAgent = agent?.createAgent ?? this.options.createAgent;
-    const callCapMs = env.CALL_MAX_DURATION_S * 1000;
+    const callCapMs = Math.min(env.CALL_MAX_DURATION_S, agent?.maxDurationS ?? Infinity) * 1000;
     const dailyCapMs =
       record.dailySecondsLeft === undefined ? Infinity : record.dailySecondsLeft * 1000;
     const runtime = new CallRuntime({

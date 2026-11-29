@@ -591,7 +591,7 @@ function ActiveCall({
           style={styles.approvalOverlay}
         >
           <LinearGradient
-            colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.85)']}
+            colors={[palette.fadeStart, palette.fadeEnd]}
             style={StyleSheet.absoluteFill}
           />
           <ApprovalCard

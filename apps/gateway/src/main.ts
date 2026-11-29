@@ -9,6 +9,8 @@ import {
   type GatewayEnv,
 } from '@twring/config/gateway';
 import {
+  DEMO_CALLS_PER_DAY,
+  TEST_RINGS_PER_DAY,
   SEALED_CHAT_FEATURE,
   SEALED_FILES_FEATURE,
   SEALED_WORKING_FEATURE,
@@ -760,6 +762,13 @@ const app = buildApp({
     // Production calls always go to a saved agent; the test line is for development and staging.
     allowTestLine: env.CORD_ENV !== 'production',
     dailyLimits,
+    // The built-in demo line every account can call (redesign spec 5.4), counted in its own file.
+    demoLine: {
+      limits: new DailyLimits(
+        new JsonFileCollection(join(env.CORD_DATA_DIR, 'demo-usage.json'), dailyUsageRowSchema),
+        { callSeconds: 0, calls: DEMO_CALLS_PER_DAY },
+      ),
+    },
     refusals: new RefusalCounter(
       new JsonFileCollection(join(env.CORD_DATA_DIR, 'call-refusals.json'), refusalRowSchema),
     ),
@@ -868,6 +877,10 @@ const app = buildApp({
     service: ringService,
     connectorRatePerMinute: env.CONNECTOR_SOCKET_RATE_PER_MINUTE,
     writeRatePerMinute: env.AGENT_WRITE_RATE_PER_MINUTE,
+    testRings: new DailyLimits(
+      new JsonFileCollection(join(env.CORD_DATA_DIR, 'test-rings.json'), dailyUsageRowSchema),
+      { callSeconds: 0, calls: TEST_RINGS_PER_DAY },
+    ),
   },
   ...((tts ?? xaiSamples) && {
     voiceSamples: {

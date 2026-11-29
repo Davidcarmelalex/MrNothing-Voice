@@ -589,5 +589,5 @@ const styles = StyleSheet.create({
   actions: { gap: space.md },
   heading: { fontFamily: font.display, fontSize: type.screenTitle.fontSize, letterSpacing: -0.8 },
   support: { fontFamily: font.body, fontSize: type.body.fontSize },
-  code: { fontFamily: font.display, fontSize: 40, letterSpacing: 4, textAlign: 'center' },
+  code: { ...type.code, textAlign: 'center' },
 });
