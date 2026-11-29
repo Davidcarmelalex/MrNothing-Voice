@@ -18,7 +18,9 @@ import {
   firstRunUser,
   loadOnboardingSeen,
   rememberOnboardingSeen,
+  resetOnboardingStateForTests,
   seenForUser,
+  seenInProcess,
 } from './state';
 
 describe('loaded flag is keyed by account', () => {
@@ -33,7 +35,27 @@ describe('loaded flag is keyed by account', () => {
   });
 });
 
-beforeEach(() => store.items.clear());
+beforeEach(() => {
+  store.items.clear();
+  store.setItemAsync.mockClear();
+  resetOnboardingStateForTests();
+});
+
+describe('in-process seen flag', () => {
+  it('is true only for the account remembered', () => {
+    expect(seenInProcess('user-a')).toBe(false);
+    rememberOnboardingSeen('user-a');
+    expect(seenInProcess('user-a')).toBe(true);
+    expect(seenInProcess('user-b')).toBe(false);
+  });
+  it('does not rewrite the store when already remembered', () => {
+    rememberOnboardingSeen('user-a');
+    rememberOnboardingSeen('user-a');
+    expect(store.setItemAsync).toHaveBeenCalledTimes(1);
+    rememberOnboardingSeen('user-b');
+    expect(store.setItemAsync).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('first run decision', () => {
   const base = { agentCount: 0, stale: false, seen: false, shownThisRun: false };

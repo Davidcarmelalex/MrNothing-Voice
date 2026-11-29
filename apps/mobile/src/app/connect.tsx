@@ -775,6 +775,7 @@ function ComputerWizard() {
   return (
     <Screen back={state.step === 'ready' ? undefined : back} footer={footer()}>
       <View key={state.step} style={styles.step}>
+        <ConnectStepHeader />
         {content()}
       </View>
     </Screen>

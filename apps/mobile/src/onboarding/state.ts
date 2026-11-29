@@ -47,9 +47,22 @@ export async function loadOnboardingSeen(userId: string): Promise<boolean> {
 
 /** First run is done for this account: Ready reached, the demo finished, or left on purpose. */
 export function rememberOnboardingSeen(userId: string): void {
+  if (seenFor === userId) return;
   seen = true;
   seenFor = userId;
   void secureStore.setItemAsync(SEEN_KEY, userId).catch(() => undefined);
+}
+
+/** First run is already known done for this account in this app process. */
+export function seenInProcess(userId: string): boolean {
+  return seenFor === userId;
+}
+
+/** Test only: module state leaks between tests. */
+export function resetOnboardingStateForTests(): void {
+  seen = false;
+  shownThisRun = false;
+  seenFor = undefined;
 }
 
 export function noteFirstRunShown(): void {

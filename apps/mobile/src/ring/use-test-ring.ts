@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
-import { twringApi } from '@/api';
+import { ApiError, twringApi } from '@/api';
 
 import { createTestRing, type TestRingState } from './test-ring';
 
@@ -16,7 +16,7 @@ export function useTestRing(): { state: TestRingState; start(): void } {
       send: (signal) => {
         const api = twringApi();
         return api === undefined
-          ? Promise.reject(new Error('no api'))
+          ? Promise.reject(new ApiError('network'))
           : api.requestTestRing(signal);
       },
       setTimer: realTimer,

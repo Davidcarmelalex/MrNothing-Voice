@@ -1,4 +1,4 @@
-import { TEST_RINGS_PER_DAY } from '@twring/contracts';
+import { TEST_RINGS_PER_DAY, type ErrorCode } from '@twring/contracts';
 
 import { ApiError, apiErrorCopy, type ErrorCopy } from '@/api';
 
@@ -20,28 +20,23 @@ export const TEST_RING_COPY = {
 
 const refusal = (message: string): ErrorCopy => ({ message, retryable: false });
 
+const TEST_RING_REFUSALS: Partial<Record<ErrorCode, ErrorCopy>> = {
+  rate_limited: refusal(`You've sent ${TEST_RINGS_PER_DAY} test rings today. Try again tomorrow.`),
+  owner_unavailable: refusal("Do Not Disturb or quiet hours is on, so your phone won't ring."),
+  owner_busy: refusal("You're on another call right now, so your phone won't ring."),
+  no_ring_phone: refusal("This phone can't ring yet. Check Settings > Calls."),
+  ring_pending: refusal('Your phone is already ringing for another call.'),
+  service_unavailable: {
+    message: 'Test rings are unavailable right now. Try again in a minute.',
+    retryable: true,
+  },
+};
+
 /** The test ring's own words for each refusal; anything else reads like any other request. */
 export function testRingErrorCopy(error: unknown): ErrorCopy {
   if (error instanceof ApiError && error.kind === 'http') {
-    switch (error.code) {
-      case 'rate_limited':
-        return refusal(`You've sent ${TEST_RINGS_PER_DAY} test rings today. Try again tomorrow.`);
-      case 'owner_unavailable':
-        return refusal("Do Not Disturb or quiet hours is on, so your phone won't ring.");
-      case 'owner_busy':
-        return refusal("You're on another call right now, so your phone won't ring.");
-      case 'no_ring_phone':
-        return refusal("This phone can't ring yet. Check Settings > Calls.");
-      case 'ring_pending':
-        return refusal('Your phone is already ringing for another call.');
-      case 'service_unavailable':
-        return {
-          message: 'Test rings are unavailable right now. Try again in a minute.',
-          retryable: true,
-        };
-      default:
-        break;
-    }
+    const copy = error.code === undefined ? undefined : TEST_RING_REFUSALS[error.code];
+    if (copy) return copy;
   }
   return apiErrorCopy(error);
 }
@@ -64,14 +59,14 @@ export function createTestRing(deps: {
     listeners.forEach((listener) => listener());
   };
   return {
-    subscribe(listener: () => void) {
+    subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
     },
     state: () => state,
-    async start() {
+    start: async () => {
       if (disposed || state.kind === 'sending') return;
       clearHint?.();
       clearHint = undefined;
@@ -87,7 +82,7 @@ export function createTestRing(deps: {
         if (!disposed) set({ kind: 'failed', copy: testRingErrorCopy(error) });
       }
     },
-    dispose() {
+    dispose: () => {
       disposed = true;
       clearHint?.();
       controller.abort();

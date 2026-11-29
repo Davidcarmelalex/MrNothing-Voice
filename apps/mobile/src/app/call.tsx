@@ -78,7 +78,11 @@ import { Sheet } from '@/components/Sheet';
 import { Waveform } from '@/components/Waveform';
 import { showAudioRoutePicker } from '@/platform/audio-route';
 import { REDESIGN } from '@/config/redesign';
-import { demoFromFirstRun } from '@/onboarding/first-run';
+import {
+  clearDemoFromFirstRun,
+  connectParamsAfterDemo,
+  demoFromFirstRun,
+} from '@/onboarding/first-run';
 import { firstRunUser, rememberOnboardingSeen } from '@/onboarding/state';
 import { ringPlatform } from '@/platform/ring';
 import { connectionPill } from '@/theme/call-visuals';
@@ -654,6 +658,8 @@ function FinishedCall({
     demo,
   });
   const run = (does: FinishedAction['does']) => {
+    const fromFirstRun = demoFromFirstRun();
+    if (does === 'connect' || does === 'close') clearDemoFromFirstRun();
     switch (does) {
       case 'settings':
         void Linking.openSettings();
@@ -668,7 +674,7 @@ function FinishedCall({
         callController()?.reset();
         router.replace({
           pathname: '/connect',
-          params: demoFromFirstRun() ? { firstRun: '1' } : {},
+          params: connectParamsAfterDemo(fromFirstRun),
         });
         return;
     }

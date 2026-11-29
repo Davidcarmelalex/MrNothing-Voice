@@ -36,6 +36,11 @@ export function clearDemoFromFirstRun(): void {
   demoFromWelcome = false;
 }
 
+/** `/connect` params after the demo's ended screen: step numbering only inside first run. */
+export function connectParamsAfterDemo(fromFirstRun: boolean): { firstRun?: '1' } {
+  return fromFirstRun ? { firstRun: '1' } : {};
+}
+
 /** `/connect?firstRun=1`: the connect screens show "Step 2 of 3". */
 export function isFirstRunParam(value: unknown): boolean {
   return value === '1';

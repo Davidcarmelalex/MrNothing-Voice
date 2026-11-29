@@ -32,6 +32,7 @@ import {
   onboardingSeen,
   rememberOnboardingSeen,
   seenForUser,
+  seenInProcess,
   shouldShowOnboarding,
 } from '@/onboarding/state';
 import { DEMO_TARGET } from '@/onboarding/first-run';
@@ -83,7 +84,8 @@ export default function AgentsScreen() {
     { userId: string; value: boolean } | undefined
   >(undefined);
   // Keyed by account: another account's flag never decides this one's first run.
-  const firstRunSeen = seenForUser(firstRunLoaded, userId);
+  const firstRunSeen =
+    userId !== undefined && seenInProcess(userId) ? true : seenForUser(firstRunLoaded, userId);
   useEffect(() => {
     if (!REDESIGN || userId === undefined) return;
     let live = true;
@@ -117,7 +119,6 @@ export default function AgentsScreen() {
       router.replace('/onboarding');
     } else if (decision === 'skip-and-remember') {
       rememberOnboardingSeen(userId);
-      setFirstRunLoaded({ userId, value: true });
     }
   }, [agents.data, agents.stale, firstRunSeen, userId]);
   if (!mobileEnv.ok)

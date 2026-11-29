@@ -20,7 +20,7 @@ function timers() {
   const pending: { fn: () => void; ms: number; cleared: boolean }[] = [];
   return {
     pending,
-    setTimer(fn: () => void, ms: number) {
+    setTimer: (fn: () => void, ms: number) => {
       const entry = { fn, ms, cleared: false };
       pending.push(entry);
       return () => {

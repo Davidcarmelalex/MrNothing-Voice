@@ -1,14 +1,22 @@
 import { DEMO_AGENT_ID } from '@twring/contracts';
-import { expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 
 import {
   clearDemoFromFirstRun,
+  connectParamsAfterDemo,
   DEMO_TARGET,
   demoFromFirstRun,
   isFirstRunParam,
   markDemoFromFirstRun,
   WELCOME_COPY,
 } from './first-run';
+
+beforeEach(() => clearDemoFromFirstRun());
+
+it('connect params carry firstRun only when the demo came from first run', () => {
+  expect(connectParamsAfterDemo(true)).toEqual({ firstRun: '1' });
+  expect(connectParamsAfterDemo(false)).toEqual({});
+});
 
 it('calls the demo line as Twring demo', () => {
   expect(DEMO_TARGET).toEqual({ agentId: DEMO_AGENT_ID, name: 'Twring demo' });
