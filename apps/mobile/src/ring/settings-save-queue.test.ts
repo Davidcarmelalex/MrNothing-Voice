@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyFields,
   createSaveQueue,
+  foldSaveError,
   formFromSettings,
   type RingSettingsForm,
   type SaveField,
@@ -78,5 +79,37 @@ describe('applyFields', () => {
       dnd: false,
     });
     expect(next).toMatchObject({ dnd: true, quietEnabled: true, start: '21:00', end: '06:00' });
+  });
+});
+
+describe('foldSaveError', () => {
+  const dndOn = { ...base, dnd: true };
+  const both = { ...base, dnd: true, quietEnabled: true };
+
+  it('keeps the first failure when a queued second save also fails', () => {
+    const first = foldSaveError(undefined, { ok: false, error: 'a' }, new Set(['dnd']), dndOn);
+    const second = foldSaveError(
+      first,
+      { ok: false, error: 'b' },
+      new Set<SaveField>(['quietEnabled']),
+      // The queue already reverted dnd in the follow-up form.
+      { ...both, dnd: false },
+    );
+    expect([...second!.fields].sort()).toEqual(['dnd', 'quietEnabled']);
+    expect(second!.next).toMatchObject({ dnd: true, quietEnabled: true });
+  });
+
+  it('a queued save that succeeds does not hide an earlier failure', () => {
+    const first = foldSaveError(undefined, { ok: false, error: 'a' }, new Set(['dnd']), dndOn);
+    const after = foldSaveError(first, { ok: true }, new Set<SaveField>(['quietEnabled']), both);
+    expect(after).toEqual(first);
+  });
+
+  it('clears a field once a save carrying it succeeds', () => {
+    const first = foldSaveError(undefined, { ok: false, error: 'a' }, new Set(['dnd']), dndOn);
+    expect(foldSaveError(first, { ok: true }, new Set<SaveField>(['dnd']), dndOn)).toBeUndefined();
+    expect(
+      foldSaveError(undefined, { ok: true }, new Set<SaveField>(['dnd']), dndOn),
+    ).toBeUndefined();
   });
 });

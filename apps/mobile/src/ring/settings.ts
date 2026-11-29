@@ -202,6 +202,36 @@ export interface SaveOutcome {
  * save pending are reported, so the others stay live. A failed save reverts only its own fields
  * in the waiting form too, so the follow-up does not resend the failed value.
  */
+/** What the error line under the settings shows: the fields that failed and the values meant. */
+export interface SaveFailure<E> {
+  error: E;
+  /** The form the failed saves meant to send (Retry re-applies `fields` from it). */
+  next: RingSettingsForm;
+  fields: ReadonlySet<SaveField>;
+}
+
+/**
+ * Folds a settled save into the error line. Failures add up, so a quick second tap cannot hide the
+ * first one's error; a field leaves the line once a later save carrying it succeeds.
+ */
+export function foldSaveError<E>(
+  previous: SaveFailure<E> | undefined,
+  settled: { ok: true } | { ok: false; error: E },
+  fields: ReadonlySet<SaveField>,
+  sent: RingSettingsForm,
+): SaveFailure<E> | undefined {
+  if (!settled.ok) {
+    return {
+      error: settled.error,
+      fields: new Set([...(previous?.fields ?? []), ...fields]),
+      next: previous === undefined ? sent : applyFields(previous.next, fields, sent),
+    };
+  }
+  if (previous === undefined) return undefined;
+  const left = new Set([...previous.fields].filter((field) => !fields.has(field)));
+  return left.size === 0 ? undefined : { ...previous, fields: left };
+}
+
 export function createSaveQueue(options: {
   /** Saves `form`; undefined when there was nothing to send (e.g. invalid times). */
   run: (form: RingSettingsForm, fields: ReadonlySet<SaveField>) => Promise<SaveOutcome | undefined>;

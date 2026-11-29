@@ -18,12 +18,14 @@ import {
   createSaveQueue,
   createSettingsReadGate,
   deviceTimeZone,
+  foldSaveError,
   formFromSettings,
   sameForm,
   persistRingSettings,
   ringSummary,
   settingsFromForm,
   type RingSettingsForm,
+  type SaveFailure,
   type SaveField,
   type SaveOutcome,
 } from '@/ring/settings';
@@ -105,11 +107,7 @@ export function RingSettings({
   const [form, setForm] = useState<RingSettingsForm | undefined>(undefined);
   const [pending, setPending] = useState<ReadonlySet<SaveField>>(new Set());
   const saving = pending.size > 0;
-  const [saveError, setSaveError] = useState<{
-    error: ErrorCopy;
-    next: RingSettingsForm;
-    fields: ReadonlySet<SaveField>;
-  }>();
+  const [saveError, setSaveError] = useState<SaveFailure<ErrorCopy>>();
   const [resultSheet, setResultSheet] = useState(false);
   const [invalid, setInvalid] = useState<'start' | 'end' | undefined>(undefined);
 
@@ -133,6 +131,9 @@ export function RingSettings({
         const shown = loadedRef.current;
         loadedRef.current = settings;
         setLoad({ state: 'loaded', settings });
+        // The switches now show what the server holds, so an old failure's Retry could undo a
+        // change made since on another phone or the web: drop it.
+        setSaveError(undefined);
         // Hours typed but not saved yet stay; an untouched form follows the newer settings.
         setForm((current) =>
           current === undefined || shown === undefined || sameForm(current, formFromSettings(shown))
@@ -160,7 +161,10 @@ export function RingSettings({
       onPending: setPending,
       onSettled: (outcome, fields, sent) => {
         if (outcome === undefined) return;
-        if (!outcome.ok) setSaveError({ error: apiErrorCopy(outcome.error), next: sent, fields });
+        const settled = outcome.ok
+          ? ({ ok: true } as const)
+          : ({ ok: false, error: apiErrorCopy(outcome.error) } as const);
+        setSaveError((previous) => foldSaveError<ErrorCopy>(previous, settled, fields, sent));
         setForm((current) =>
           current === undefined ? current : applyFields(current, fields, outcome.form),
         );
@@ -181,7 +185,6 @@ export function RingSettings({
       }
       setInvalid(undefined);
       readGate.saveStarted();
-      setSaveError(undefined);
       const result = await persistRingSettings(
         check.settings,
         previous ?? check.settings,
