@@ -12,13 +12,14 @@ import { devUserResolver, type UserResolver } from '../auth';
 import type { DailyLimits } from '../calls/daily-limits';
 import { TEST_RING_AGENT_NAME } from '../calls/demo-line';
 
+import { REFUSALS } from './routes';
 import type { RingService } from './service';
 
 /** What the lock screen and the missed-call line show for a test ring. */
 export const TEST_RING_REASON = 'Twring test ring';
 
 export interface TestRingOptions {
-  ring: Pick<RingService, 'ring'>;
+  ring: Pick<RingService, 'ring' | 'preflight'>;
   /** Test rings per account per UTC day (TEST_RINGS_PER_DAY). */
   limits: Pick<DailyLimits, 'admit'>;
   userFor?: UserResolver;
@@ -67,6 +68,21 @@ export function registerTestRingRoute(app: FastifyInstance, options: TestRingOpt
 
   app.post('/v1/ring/test', async (request, reply): Promise<TestRingResponse | FastifyReply> => {
     const userId = userFor(request);
+    try {
+      const refusal = await options.ring.preflight(userId);
+      if (refusal !== undefined) {
+        const [status, message] = REFUSALS[refusal];
+        return sendError(reply, status, refusal, message);
+      }
+    } catch {
+      request.log.warn({ event: 'test_ring_preflight_failed' }, 'test ring check failed');
+      return sendError(
+        reply,
+        503,
+        'service_unavailable',
+        'Test rings are unavailable right now. Try again in a minute.',
+      );
+    }
     let admitted: boolean;
     try {
       admitted = (await options.limits.admit(userId)).admitted;

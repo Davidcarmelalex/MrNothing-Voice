@@ -103,3 +103,31 @@ it('an agent ring with the test reason text still takes the normal answer path',
   expect(startCall.mock.calls[0]![2]).toBe(`agt_${'a'.repeat(20)}`);
   expect(startCall.mock.calls[0]![3]).not.toEqual({ openingTurn: TEST_RING_TURN });
 });
+
+it('preflight reports a refusal and creates no invite', async () => {
+  const stores = {
+    devices: new DeviceRepository(new MemoryCollection()),
+    settings: new RingSettingsRepository(new MemoryCollection()),
+    invites: new InviteRepository(new MemoryCollection()),
+  };
+  let busy = true;
+  const service = new RingService({
+    stores,
+    inCall: () => busy,
+    scheduler: new ManualScheduler(),
+    logger: recordingLogger(),
+  });
+  expect(await service.preflight('alice')).toBe('owner_busy');
+  busy = false;
+  expect(await service.preflight('alice')).toBeUndefined();
+  expect(await stores.invites.list('alice')).toEqual([]);
+  await service.ring({
+    userId: 'alice',
+    agentId: DEMO_AGENT_ID,
+    agentName: 'T',
+    reason: 'r',
+    testRing: true,
+  });
+  expect(await service.preflight('alice')).toBe('ring_pending');
+  expect(await stores.invites.list('alice')).toHaveLength(1);
+});

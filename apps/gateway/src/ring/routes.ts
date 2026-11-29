@@ -131,7 +131,7 @@ function sendError(
 }
 
 /** What the connector prints for each refusal. */
-const REFUSALS: Record<RingRefusal, [number, string]> = {
+export const REFUSALS: Record<RingRefusal, [number, string]> = {
   agent_not_saved: [
     404,
     "This agent isn't saved in your Twring app yet. In the app choose Add agent, then On my computer, and pick it.",

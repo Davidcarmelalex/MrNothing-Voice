@@ -4,7 +4,14 @@ import { expect, it, vi } from 'vitest';
 
 import { registerTestRingRoute } from './test-ring';
 
-function setup(overrides: { admitted?: boolean; admitThrows?: boolean; refused?: string } = {}) {
+function setup(
+  overrides: {
+    admitted?: boolean;
+    admitThrows?: boolean;
+    refused?: string;
+    preflight?: string;
+  } = {},
+) {
   const app = Fastify();
   const scheduled: (() => void)[] = [];
   const cancelled: number[] = [];
@@ -25,7 +32,7 @@ function setup(overrides: { admitted?: boolean; admitThrows?: boolean; refused?:
         ),
   );
   registerTestRingRoute(app, {
-    ring: { ring } as never,
+    ring: { ring, preflight: () => Promise.resolve(overrides.preflight) } as never,
     limits: { admit },
     userFor: () => 'user_1',
     schedule: (run) => {
@@ -95,4 +102,19 @@ it('does not cancel a ring that already fired', async () => {
   scheduled[0]!();
   await app.close();
   expect(cancelled).toEqual([]);
+});
+
+it.each([
+  ['owner_unavailable', 409],
+  ['owner_busy', 409],
+  ['no_ring_phone', 409],
+  ['ring_pending', 409],
+])('tells the person about %s at once and uses no test ring', async (preflight, status) => {
+  const { app, admit, scheduled } = setup({ preflight });
+  const response = await app.inject({ method: 'POST', url: '/v1/ring/test' });
+  expect(response.statusCode).toBe(status);
+  expect(response.json<{ error: { code: string; message: string } }>().error.code).toBe(preflight);
+  expect(response.json<{ error: { message: string } }>().error.message).not.toBe('');
+  expect(admit).not.toHaveBeenCalled();
+  expect(scheduled).toHaveLength(0);
 });
