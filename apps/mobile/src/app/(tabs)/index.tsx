@@ -18,6 +18,7 @@ import { ListRow } from '@/components/ListRow';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
 import { Skeleton } from '@/components/Skeleton';
+import { TextButton } from '@/components/TextButton';
 import { mobileEnv } from '@/config/env';
 import { REDESIGN } from '@/config/redesign';
 import { useFocusRefresh } from '@/hooks/foreground';
@@ -33,6 +34,7 @@ import {
   seenForUser,
   shouldShowOnboarding,
 } from '@/onboarding/state';
+import { DEMO_TARGET } from '@/onboarding/first-run';
 import { unseenMissed } from '@/ring/missed';
 import { markMissedSeen, missedLastSeen } from '@/ring/missed-seen';
 import { radius, space, type, usePalette } from '@/theme/tokens';
@@ -185,6 +187,13 @@ export default function AgentsScreen() {
             ? 'No agents yet. Connect one to call it.'
             : 'No agents yet. Connect one to start a chat or call.'}
         </Text>
+      )}
+      {empty && REDESIGN && (
+        <TextButton
+          label="Hear a demo call"
+          accessibilityHint="Calls the Twring demo line"
+          onPress={() => startCall(DEMO_TARGET)}
+        />
       )}
       <View>
         {sorted.map((agent) => {

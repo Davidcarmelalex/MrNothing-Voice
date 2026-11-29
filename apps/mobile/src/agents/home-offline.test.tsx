@@ -54,6 +54,9 @@ vi.mock('@/onboarding/state', () => ({
   seenForUser: () => undefined,
   shouldShowOnboarding: () => true,
 }));
+vi.mock('@/onboarding/first-run', () => ({
+  DEMO_TARGET: { agentId: 'demo', name: 'Twring demo' },
+}));
 vi.mock('@/ring/missed', () => ({ unseenMissed: () => [] }));
 vi.mock('@/ring/missed-seen', () => ({ markMissedSeen: vi.fn(), missedLastSeen: vi.fn() }));
 vi.mock('@/theme/tokens', () => ({
@@ -84,6 +87,7 @@ for (const name of [
   'PrimaryButton',
   'Screen',
   'Skeleton',
+  'TextButton',
 ]) {
   vi.doMock(`@/components/${name}`, () => ({ [name]: name }));
 }

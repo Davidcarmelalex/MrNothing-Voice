@@ -1,4 +1,10 @@
-import { isActive, type Agent, type AgentProtocol, type CallState } from '@twring/contracts';
+import {
+  DEMO_AGENT_ID,
+  isActive,
+  type Agent,
+  type AgentProtocol,
+  type CallState,
+} from '@twring/contracts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -31,6 +37,7 @@ import Animated, {
 import { routeFailureText, routeLabel, type AudioOutput } from '@/call/audio-routes';
 import { callAgentLocation } from '@/agents/labels';
 import { twringApi } from '@/api';
+import { useAuth } from '@/auth';
 import type { CallView } from '@/call/controller';
 import { CAPTION_TAIL_CHARS, captionTail, readableReply, REPLY_TAIL_CHARS } from '@/call/captions';
 import {
@@ -50,6 +57,7 @@ import {
   useCallView,
 } from '@/call/session';
 import { INTERRUPTION_NOTICE } from '@/call/call-interruption';
+import { finishedActions, type FinishedAction } from '@/call/finished-actions';
 import { activeWave, hearingLabel, ringKey } from '@/call/portrait';
 import { callLook, waveIntensity } from '@/call/wave';
 import { ApprovalCard } from '@/components/ApprovalCard';
@@ -69,6 +77,9 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { Sheet } from '@/components/Sheet';
 import { Waveform } from '@/components/Waveform';
 import { showAudioRoutePicker } from '@/platform/audio-route';
+import { REDESIGN } from '@/config/redesign';
+import { demoFromFirstRun } from '@/onboarding/first-run';
+import { firstRunUser, rememberOnboardingSeen } from '@/onboarding/state';
 import { ringPlatform } from '@/platform/ring';
 import { connectionPill } from '@/theme/call-visuals';
 import { callPalette as palette, space, type } from '@/theme/tokens';
@@ -611,6 +622,7 @@ function FinishedCall({
   agent,
   retry,
   protocol,
+  demo,
 }: {
   view: CallView;
   title: string;
@@ -618,6 +630,8 @@ function FinishedCall({
   retry: () => void;
   /** How the called agent reaches Twring, once loaded: picks the offline help. */
   protocol?: AgentProtocol;
+  /** The Twring demo line: leads on to connecting your own agent (redesign only). */
+  demo: boolean;
 }) {
   const { call } = view;
   const duration =
@@ -627,6 +641,38 @@ function FinishedCall({
   const failed = call.status === 'FAILED' ? call.error : undefined;
   const needsSettings = failed?.code === 'MIC_PERMISSION_DENIED';
   const [waveWidth, setWaveWidth] = useState(0);
+  const userId = firstRunUser(useAuth());
+  const finishedDemo = demo && view.connectedAt !== undefined;
+  useEffect(() => {
+    // Finishing the demo call finishes first run (spec 5.3).
+    if (finishedDemo && userId !== undefined) rememberOnboardingSeen(userId);
+  }, [finishedDemo, userId]);
+  const actions = finishedActions({
+    needsSettings,
+    failed: failed !== undefined,
+    retryable: failed?.retryable === true,
+    demo,
+  });
+  const run = (does: FinishedAction['does']) => {
+    switch (does) {
+      case 'settings':
+        void Linking.openSettings();
+        return;
+      case 'retry':
+        retry();
+        return;
+      case 'close':
+        close();
+        return;
+      case 'connect':
+        callController()?.reset();
+        router.replace({
+          pathname: '/connect',
+          params: demoFromFirstRun() ? { firstRun: '1' } : {},
+        });
+        return;
+    }
+  };
 
   return (
     // The rating note opens the keyboard: keep Send and Done above it, as the chat screen does.
@@ -688,18 +734,22 @@ function FinishedCall({
             </>
           )}
         </Animated.View>
-        <RingMeWhenDone
-          key={('callId' in call ? call.callId : undefined) ?? 'none'}
-          call={call}
-          connectedAt={view.connectedAt}
-          agent={agent}
-        />
-        <TranscriptToChat
-          key={`transcript-${('callId' in call ? call.callId : undefined) ?? 'none'}`}
-          call={call}
-          connectedAt={view.connectedAt}
-          agent={agent}
-        />
+        {!demo && (
+          <>
+            <RingMeWhenDone
+              key={('callId' in call ? call.callId : undefined) ?? 'none'}
+              call={call}
+              connectedAt={view.connectedAt}
+              agent={agent}
+            />
+            <TranscriptToChat
+              key={`transcript-${('callId' in call ? call.callId : undefined) ?? 'none'}`}
+              call={call}
+              connectedAt={view.connectedAt}
+              agent={agent}
+            />
+          </>
+        )}
         {(call.status === 'ENDED' || call.status === 'FAILED') &&
           call.callId !== undefined &&
           view.connectedAt !== undefined &&
@@ -709,23 +759,16 @@ function FinishedCall({
           )}
       </ScrollView>
       <View style={styles.actions}>
-        {needsSettings ? (
-          <>
-            <PrimaryButton label="Open Settings" onPress={() => void Linking.openSettings()} />
-            <GhostButton label="Done" onPress={close} />
-          </>
-        ) : failed !== undefined && failed.retryable ? (
-          <>
-            <PrimaryButton label="Try again" onPress={retry} />
-            <GhostButton label="Done" onPress={close} />
-          </>
-        ) : failed !== undefined ? (
-          <GhostButton label="Done" onPress={close} />
-        ) : (
-          <>
-            <PrimaryButton label="Call again" onPress={retry} />
-            <GhostButton label="Done" onPress={close} />
-          </>
+        {actions.map((action) =>
+          action.kind === 'primary' ? (
+            <PrimaryButton
+              key={action.does}
+              label={action.label}
+              onPress={() => run(action.does)}
+            />
+          ) : (
+            <GhostButton key={action.does} label={action.label} onPress={() => run(action.does)} />
+          ),
         )}
       </View>
     </KeyboardAvoidingView>
@@ -795,6 +838,7 @@ export default function CallScreen() {
           agent={agent?.id === agentId ? agent : undefined}
           retry={retry}
           protocol={agent?.id === agentId ? agent?.protocol : undefined}
+          demo={REDESIGN && agentId === DEMO_AGENT_ID}
         />
       )}
     </CallScreenFrame>
