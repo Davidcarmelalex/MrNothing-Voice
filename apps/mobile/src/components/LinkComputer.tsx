@@ -34,6 +34,8 @@ import { ErrorNotice } from '@/components/ErrorNotice';
 import { Field } from '@/components/Field';
 import { Icon } from '@/components/Icon';
 import { QrScanner } from '@/components/QrScanner';
+import { ReadyStep } from '@/components/ReadyStep';
+import { REDESIGN } from '@/config/redesign';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { goBack, Screen } from '@/components/Screen';
 import { TextButton } from '@/components/TextButton';
@@ -500,6 +502,10 @@ export function LinkComputer({
           </>
         );
     }
+  }
+
+  if (REDESIGN && state.step === 'done' && state.callFirst !== undefined) {
+    return <ReadyStep agent={{ id: state.callFirst.agentId, name: state.callFirst.name }} />;
   }
 
   return (

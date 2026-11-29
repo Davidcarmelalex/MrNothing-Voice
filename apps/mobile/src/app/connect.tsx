@@ -36,6 +36,7 @@ import {
   type ConnectWhere,
 } from '@/agents/connect-flow';
 import { REDESIGN } from '@/config/redesign';
+import { ReadyStep } from '@/components/ReadyStep';
 import { isFirstRunParam } from '@/onboarding/first-run';
 import { checkLabel, orderedChecks, testResultCopy } from '@/agents/labels';
 import {
@@ -328,6 +329,7 @@ function AiAppStep() {
   }, []);
 
   if (connected !== undefined) {
+    if (REDESIGN) return <ReadyStep appName={connected} />;
     return (
       <Screen footer={<PrimaryButton label="Done" onPress={() => router.replace('/')} />}>
         <View style={styles.step} accessibilityLiveRegion="polite">
@@ -766,6 +768,10 @@ function ComputerWizard() {
     }
   }
 
+  if (REDESIGN && state.step === 'ready' && state.agentId !== undefined) {
+    return <ReadyStep agent={{ id: state.agentId, name: state.name.trim() }} />;
+  }
+
   return (
     <Screen back={state.step === 'ready' ? undefined : back} footer={footer()}>
       <View key={state.step} style={styles.step}>
@@ -1093,6 +1099,10 @@ function Wizard({ initial }: { initial: WizardState }) {
           />
         );
     }
+  }
+
+  if (REDESIGN && state.step === 'ready' && state.agentId !== undefined) {
+    return <ReadyStep agent={{ id: state.agentId, name: state.name.trim() }} />;
   }
 
   return (
