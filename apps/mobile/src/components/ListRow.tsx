@@ -168,6 +168,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { fontFamily: font.bodyEmphasis, fontSize: 11 },
+  badgeText: { fontFamily: font.bodyEmphasis, fontSize: type.microLabel.fontSize },
   right: { width: 48, alignItems: 'center', justifyContent: 'center' },
 });

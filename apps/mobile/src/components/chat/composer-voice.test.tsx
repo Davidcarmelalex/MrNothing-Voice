@@ -64,6 +64,7 @@ vi.mock('@/theme/tokens', () => ({
   radius: {},
   type: new Proxy({}, { get: () => ({ fontSize: 0 }) }),
   usePalette: () => ({}),
+  callPalette: {},
 }));
 vi.mock('@/threads/presentation', () => ({ callDuration: () => '0:00' }));
 vi.mock('@/observability/sentry', () => ({ reportClientError: vi.fn() }));

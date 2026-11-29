@@ -6,7 +6,7 @@ import { File } from 'expo-file-system';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Icon } from '@/components/Icon';
 import { font } from '@/theme/fonts';
-import { usePalette, radius, type } from '@/theme/tokens';
+import { usePalette, radius, type, callPalette } from '@/theme/tokens';
 import { callDuration } from '@/threads/presentation';
 import { canSend, composerAction, COMPOSER_LIMIT, micPress } from './composer-state';
 import { VoiceConsentCard } from './PrivateChat';
@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#EF4444' },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: callPalette.danger },
   timer: { flex: 1, fontFamily: font.mono, fontSize: type.body.fontSize },
   action: {
     minHeight: 48,

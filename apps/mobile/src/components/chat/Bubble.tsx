@@ -120,7 +120,7 @@ export function Bubble({
             {folded && (
               <LinearGradient
                 pointerEvents="none"
-                colors={['transparent', own ? '#07303A' : palette.sheet]}
+                colors={['transparent', own ? palette.bubbleOwn : palette.sheet]}
                 style={styles.fade}
               />
             )}

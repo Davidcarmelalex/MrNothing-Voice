@@ -38,7 +38,7 @@ import { goBack, Screen } from '@/components/Screen';
 import { TextButton } from '@/components/TextButton';
 import { Waveform } from '@/components/Waveform';
 import { activeServerUrl, downloadsServerUrl } from '@/servers/active';
-import { radius, space, type, usePalette } from '@/theme/tokens';
+import { radius, space, type, usePalette, callPalette } from '@/theme/tokens';
 import { font } from '@/theme/fonts';
 
 const SCAN_COPY = {
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.md,
     padding: 14,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: callPalette.surface,
   },
   agent: {
     minHeight: 72,

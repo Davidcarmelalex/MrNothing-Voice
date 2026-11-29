@@ -1,4 +1,5 @@
 import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
+import { callPalette } from '@/theme/tokens';
 
 export const iconNames = [
   'back',
@@ -49,7 +50,12 @@ interface Props {
   strokeWidth?: number;
 }
 
-export function Icon({ name, size = 24, color = '#FFFFFF', strokeWidth = 1.6 }: Props) {
+export function Icon({
+  name,
+  size = 24,
+  color = callPalette.textPrimary,
+  strokeWidth = 1.6,
+}: Props) {
   return (
     <Svg
       width={size}
@@ -93,8 +99,8 @@ export function Icon({ name, size = 24, color = '#FFFFFF', strokeWidth = 1.6 }: 
         <>
           <Line x1="4" y1="7" x2="20" y2="7" />
           <Line x1="4" y1="17" x2="20" y2="17" />
-          <Circle cx="9" cy="7" r="2" fill="#000000" />
-          <Circle cx="16" cy="17" r="2" fill="#000000" />
+          <Circle cx="9" cy="7" r="2" fill={callPalette.background} />
+          <Circle cx="16" cy="17" r="2" fill={callPalette.background} />
         </>
       )}
       {name === 'mic' && (

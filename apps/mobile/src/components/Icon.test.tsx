@@ -11,6 +11,8 @@ vi.mock('react-native-svg', () => ({
   Rect: 'Rect',
 }));
 
+vi.mock('@/theme/tokens', () => ({ callPalette: { textPrimary: 'text', background: 'bg' } }));
+
 import { Icon, iconNames } from './Icon';
 
 const drawn = (node: ReactNode): number =>
