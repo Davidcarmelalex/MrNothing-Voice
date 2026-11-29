@@ -150,7 +150,7 @@ function emailCodeCopy(error: unknown): string {
 
 export const TEST_SIGN_IN_MISSING_COPY = 'Enter the test email and password you were given.';
 export const TEST_SIGN_IN_REJECTED_COPY =
-  "That email and password didn't work. Check them and try again.";
+  "That email and password didn't work. Password sign-in is only for app reviewers. Use Google, Apple or email.";
 
 export const SESSION_ENDED_NOTICE = 'Your session ended. Sign in again to continue.';
 
