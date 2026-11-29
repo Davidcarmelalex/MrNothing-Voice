@@ -30,6 +30,7 @@ import {
   noteFirstRunShown,
   onboardingSeen,
   rememberOnboardingSeen,
+  seenForUser,
   shouldShowOnboarding,
 } from '@/onboarding/state';
 import { unseenMissed } from '@/ring/missed';
@@ -76,12 +77,16 @@ export default function AgentsScreen() {
   const [missed, markSeen] = useUnseenMissed();
   const auth = useAuth();
   const userId = firstRunUser(auth);
-  const [firstRunSeen, setFirstRunSeen] = useState<boolean | undefined>(undefined);
+  const [firstRunLoaded, setFirstRunLoaded] = useState<
+    { userId: string; value: boolean } | undefined
+  >(undefined);
+  // Keyed by account: another account's flag never decides this one's first run.
+  const firstRunSeen = seenForUser(firstRunLoaded, userId);
   useEffect(() => {
     if (!REDESIGN || userId === undefined) return;
     let live = true;
     void loadOnboardingSeen(userId).then((value) => {
-      if (live) setFirstRunSeen(value);
+      if (live) setFirstRunLoaded({ userId, value });
     });
     return () => {
       live = false;
@@ -110,7 +115,7 @@ export default function AgentsScreen() {
       router.replace('/onboarding');
     } else if (decision === 'skip-and-remember') {
       rememberOnboardingSeen(userId);
-      setFirstRunSeen(true);
+      setFirstRunLoaded({ userId, value: true });
     }
   }, [agents.data, agents.stale, firstRunSeen, userId]);
   if (!mobileEnv.ok)

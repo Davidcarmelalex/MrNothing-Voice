@@ -30,6 +30,14 @@ export function firstRunUser(auth: AuthState): string | undefined {
   return undefined;
 }
 
+/** The loaded flag for this account, or undefined while another account's value (or none) is held. */
+export function seenForUser(
+  loaded: { userId: string; value: boolean } | undefined,
+  userId: string | undefined,
+): boolean | undefined {
+  return loaded !== undefined && loaded.userId === userId ? loaded.value : undefined;
+}
+
 export async function loadOnboardingSeen(userId: string): Promise<boolean> {
   if (seenFor === userId) return true;
   const stored = await secureStore.getItemAsync(SEEN_KEY).catch(() => null);

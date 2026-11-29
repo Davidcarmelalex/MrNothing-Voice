@@ -51,6 +51,7 @@ vi.mock('@/onboarding/state', () => ({
   noteFirstRunShown: () => undefined,
   onboardingSeen: () => false,
   rememberOnboardingSeen: () => undefined,
+  seenForUser: () => undefined,
   shouldShowOnboarding: () => true,
 }));
 vi.mock('@/ring/missed', () => ({ unseenMissed: () => [] }));

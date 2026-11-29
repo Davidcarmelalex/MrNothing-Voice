@@ -18,7 +18,20 @@ import {
   firstRunUser,
   loadOnboardingSeen,
   rememberOnboardingSeen,
+  seenForUser,
 } from './state';
+
+describe('loaded flag is keyed by account', () => {
+  it('uses the value only for the account it was loaded for', () => {
+    expect(seenForUser({ userId: 'user-a', value: true }, 'user-a')).toBe(true);
+    expect(seenForUser({ userId: 'user-a', value: false }, 'user-a')).toBe(false);
+  });
+  it('waits when another account or no account is current', () => {
+    expect(seenForUser({ userId: 'user-a', value: true }, 'user-b')).toBeUndefined();
+    expect(seenForUser({ userId: 'user-a', value: true }, undefined)).toBeUndefined();
+    expect(seenForUser(undefined, 'user-a')).toBeUndefined();
+  });
+});
 
 beforeEach(() => store.items.clear());
 
