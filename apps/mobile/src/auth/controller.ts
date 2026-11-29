@@ -136,6 +136,8 @@ export const EMAIL_CODE_WRONG_COPY =
 export const EMAIL_CODE_EXPIRED_COPY = 'This code has expired. Send a new one.';
 export const EMAIL_CODE_RATE_COPY = 'Too many tries. Wait a minute and try again.';
 export const EMAIL_INVALID_COPY = 'Enter a valid email address.';
+export const EMAIL_SEND_FAILED_COPY =
+  "Twring couldn't send the code right now. Try again in a minute.";
 
 function emailCodeCopy(error: unknown): string {
   if (error instanceof AuthBackendError) {
@@ -313,6 +315,10 @@ export class AuthController {
       await this.deps.backend.sendEmailCode(address);
       return undefined;
     } catch (error) {
+      // A refused send is the server failing to email, not a wrong code.
+      if (error instanceof AuthBackendError && error.kind === 'rejected') {
+        return EMAIL_SEND_FAILED_COPY;
+      }
       return emailCodeCopy(error);
     }
   }
