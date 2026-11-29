@@ -74,6 +74,7 @@ vi.mock('./audio-routes', () => ({
 vi.mock('./feedback', () => ({ feedbackFor: () => undefined }));
 vi.mock('./livekit-transport', () => ({ LiveKitCallTransport: class {} }));
 vi.mock('./timers', () => ({ systemTimers: {} }));
+vi.mock('./warmup', () => ({ rememberLiveKitUrl: () => undefined }));
 vi.mock('./controller', () => ({
   CallController: class {
     view = { call: { status: 'IDLE' }, muted: false };

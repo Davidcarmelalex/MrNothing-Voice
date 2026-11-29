@@ -96,6 +96,8 @@ export interface CallControllerDeps {
   /** Development builds surface illegal transitions loudly (§13). */
   onInvalidTransition?: (state: CallState, event: CallEvent) => void;
   timeouts?: Partial<typeof CALL_TIMEOUTS>;
+  /** Told the media URL of each created (or answered) call, so the next press-in can warm it. */
+  rememberMedia?: (url: string) => void;
 }
 
 /**
@@ -444,6 +446,7 @@ export class CallController {
     await backgroundReady;
     if (!this.current(attempt)) return;
     this.dispatch({ type: 'SESSION_CREATED', callId: session.call_id });
+    this.deps.rememberMedia?.(session.livekit.url);
     this.track('session_created');
     // Start the microphone|phoneCall foreground service now, while the app is still visible:
     // Android 14+ grants while-in-use mic access only to a service started in the foreground, so

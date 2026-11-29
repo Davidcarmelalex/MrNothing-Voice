@@ -27,6 +27,7 @@ import { DeviceReporter } from './device-report';
 import { feedbackFor } from './feedback';
 import { LiveKitCallTransport } from './livekit-transport';
 import { systemTimers } from './timers';
+import { rememberLiveKitUrl } from './warmup';
 
 let controller: CallController | undefined;
 /** Unregisters what the current controller hooked into the app (listeners, sign-out hook). */
@@ -56,6 +57,7 @@ export function callController(): CallController | undefined {
     }),
     approvalApi: twringApi()!,
     createTransport: () => new LiveKitCallTransport(),
+    rememberMedia: (url) => rememberLiveKitUrl(activeServerUrl(), url),
     microphone: microphonePermission,
     background: callBackgroundService,
     timers: systemTimers,
