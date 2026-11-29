@@ -4,7 +4,7 @@ const native = vi.hoisted(() => ({
   present: true,
   clear: undefined as undefined | ((id: string) => void),
   visible: undefined as undefined | ((id: string | null) => void),
-  extra: {} as Record<string, unknown>,
+  extra: {},
 }));
 vi.mock('expo', () => ({
   requireOptionalNativeModule: () =>

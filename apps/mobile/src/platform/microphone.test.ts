@@ -1,11 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
 const audio = vi.hoisted(() => ({
-  response: { granted: false, canAskAgain: true, status: 'undetermined' } as {
-    granted: boolean;
-    canAskAgain: boolean;
-    status: string;
-  },
+  response: { granted: false, canAskAgain: true, status: 'undetermined' },
   fail: false,
 }));
 vi.mock('expo-audio', () => ({

@@ -13,7 +13,7 @@ export const microphonePermission: MicrophonePermissionService = {
     try {
       const response = await AudioModule.getRecordingPermissionsAsync();
       if (response.granted) return 'granted';
-      if (response.status === 'undetermined') return 'undetermined';
+      if (String(response.status) === 'undetermined') return 'undetermined';
       return response.canAskAgain ? 'denied' : 'blocked';
     } catch {
       return 'undetermined';
