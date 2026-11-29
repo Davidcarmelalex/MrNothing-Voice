@@ -6,14 +6,16 @@ import { TwringLockup } from '@/components/Brand';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
 import { Waveform } from '@/components/Waveform';
+import { REDESIGN } from '@/config/redesign';
+import { FirstRun } from '@/onboarding/FirstRun';
 import { markOnboardingSeen } from '@/onboarding/state';
 import { microphonePermission } from '@/platform/microphone';
 import { space, type, usePalette } from '@/theme/tokens';
 
 type Page = 0 | 1;
 
-/** First run (UX_UI_SPEC §4): one short page, the microphone, then Connect Agent. */
-export default function OnboardingScreen() {
+/** Old first run (UX_UI_SPEC §4): one short page, the microphone, then Connect Agent. */
+function LegacyOnboarding() {
   const palette = usePalette();
   const [page, setPage] = useState<Page>(0);
   const [asking, setAsking] = useState(false);
@@ -110,3 +112,6 @@ const styles = StyleSheet.create({
   pagination: { flexDirection: 'row', gap: 6 },
   bar: { height: 3, borderRadius: 2 },
 });
+
+/** The switch is read once (spec 10): old first run until the redesign ships. */
+export default REDESIGN ? FirstRun : LegacyOnboarding;

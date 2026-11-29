@@ -1,0 +1,92 @@
+import { TEST_RINGS_PER_DAY, type ErrorCode } from '@twring/contracts';
+
+import { ApiError, apiErrorCopy, type ErrorCopy } from '@/api';
+
+export type TestRingState =
+  | { kind: 'idle' }
+  | { kind: 'sending' }
+  | { kind: 'sent'; hint: boolean }
+  | { kind: 'failed'; copy: ErrorCopy };
+
+/** After this long, a short line says where to look if the phone did not ring. */
+export const TEST_RING_HINT_AFTER_MS = 20_000;
+
+export const TEST_RING_COPY = {
+  button: 'Send me a test ring',
+  sending: 'Sending…',
+  sent: 'Ringing in 5 seconds. You can lock your phone.',
+  hint: 'No ring? Check Settings > Calls.',
+} as const;
+
+const refusal = (message: string): ErrorCopy => ({ message, retryable: false });
+
+const TEST_RING_REFUSALS: Partial<Record<ErrorCode, ErrorCopy>> = {
+  rate_limited: refusal(`You've sent ${TEST_RINGS_PER_DAY} test rings today. Try again tomorrow.`),
+  owner_unavailable: refusal("Do Not Disturb or quiet hours is on, so your phone won't ring."),
+  owner_busy: refusal("You're on another call right now, so your phone won't ring."),
+  no_ring_phone: refusal("This phone can't ring yet. Check Settings > Calls."),
+  ring_pending: refusal('Your phone is already ringing for another call.'),
+  service_unavailable: {
+    message: 'Test rings are unavailable right now. Try again in a minute.',
+    retryable: true,
+  },
+};
+
+/** The test ring's own words for each refusal; anything else reads like any other request. */
+export function testRingErrorCopy(error: unknown): ErrorCopy {
+  if (error instanceof ApiError && error.kind === 'http') {
+    const copy = error.code === undefined ? undefined : TEST_RING_REFUSALS[error.code];
+    if (copy) return copy;
+  }
+  return apiErrorCopy(error);
+}
+
+/**
+ * Send me a test ring (spec 5.5): one request at a time, then "ringing in 5 seconds", then a hint
+ * after 20 s. Plain state with no React and an injected timer, so tests drive it directly.
+ */
+export function createTestRing(deps: {
+  send(signal: AbortSignal): Promise<unknown>;
+  setTimer(fn: () => void, ms: number): () => void;
+}) {
+  let state: TestRingState = { kind: 'idle' };
+  let disposed = false;
+  let clearHint: (() => void) | undefined;
+  const controller = new AbortController();
+  const listeners = new Set<() => void>();
+  const set = (next: TestRingState) => {
+    state = next;
+    listeners.forEach((listener) => listener());
+  };
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    state: () => state,
+    start: async () => {
+      if (disposed || state.kind === 'sending') return;
+      clearHint?.();
+      clearHint = undefined;
+      set({ kind: 'sending' });
+      try {
+        await deps.send(controller.signal);
+        if (disposed) return;
+        set({ kind: 'sent', hint: false });
+        clearHint = deps.setTimer(() => {
+          if (!disposed) set({ kind: 'sent', hint: true });
+        }, TEST_RING_HINT_AFTER_MS);
+      } catch (error) {
+        if (!disposed) set({ kind: 'failed', copy: testRingErrorCopy(error) });
+      }
+    },
+    dispose: () => {
+      disposed = true;
+      clearHint?.();
+      controller.abort();
+      listeners.clear();
+    },
+  };
+}

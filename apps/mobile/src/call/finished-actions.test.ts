@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+
+import { finishedActions } from './finished-actions';
+
+const base = { needsSettings: false, failed: false, retryable: false, demo: false };
+const labels = (input: typeof base) => finishedActions(input).map((a) => `${a.kind}:${a.label}`);
+
+describe('call ended actions', () => {
+  it('keeps the buttons for a normal call', () => {
+    expect(labels(base)).toEqual(['primary:Call again', 'ghost:Done']);
+    expect(labels({ ...base, failed: true, retryable: true })).toEqual([
+      'primary:Try again',
+      'ghost:Done',
+    ]);
+    expect(labels({ ...base, failed: true })).toEqual(['ghost:Done']);
+    expect(labels({ ...base, failed: true, needsSettings: true })).toEqual([
+      'primary:Open Settings',
+      'ghost:Done',
+    ]);
+  });
+  it('leads a finished demo to connecting your own agent', () => {
+    expect(labels({ ...base, demo: true })).toEqual([
+      'primary:Connect your own agent',
+      'ghost:Done',
+    ]);
+  });
+  it('demo refusal offers connect, not call again', () => {
+    expect(labels({ ...base, demo: true, failed: true })).toEqual([
+      'primary:Connect your own agent',
+      'ghost:Done',
+    ]);
+  });
+  it('still sends a demo with the microphone off to Settings first', () => {
+    expect(labels({ ...base, demo: true, failed: true, needsSettings: true })).toEqual([
+      'primary:Open Settings',
+      'ghost:Done',
+    ]);
+  });
+  it('never offers more than one primary button', () => {
+    const flags = [true, false];
+    for (const demo of flags)
+      for (const failed of flags)
+        for (const retryable of flags)
+          for (const needsSettings of flags) {
+            const primaries = finishedActions({ demo, failed, retryable, needsSettings }).filter(
+              (a) => a.kind === 'primary',
+            );
+            expect(primaries.length).toBeLessThanOrEqual(1);
+          }
+  });
+});

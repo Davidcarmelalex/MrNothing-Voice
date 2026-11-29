@@ -26,6 +26,7 @@ import {
   type LinkState,
 } from '@/agents/link';
 import type { LinkApproveResponse } from '@twring/contracts';
+import { leaveAction, useConnectFlow } from '@/agents/connect-flow';
 import { twringApi } from '@/api';
 import { startCall } from '@/call/start';
 import { Avatar } from '@/components/Avatar';
@@ -33,6 +34,8 @@ import { ErrorNotice } from '@/components/ErrorNotice';
 import { Field } from '@/components/Field';
 import { Icon } from '@/components/Icon';
 import { QrScanner } from '@/components/QrScanner';
+import { ReadyStep } from '@/components/ReadyStep';
+import { REDESIGN } from '@/config/redesign';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { goBack, Screen } from '@/components/Screen';
 import { TextButton } from '@/components/TextButton';
@@ -161,6 +164,7 @@ export function LinkComputer({
   alreadyAdded?: readonly string[];
 }) {
   const palette = usePalette();
+  const flow = useConnectFlow();
   const api = twringApi();
   const [state, dispatch] = useReducer(linkReducer, linked, (start) =>
     start === undefined
@@ -249,7 +253,8 @@ export function LinkComputer({
         cancel();
         return;
       case 'leave':
-        goBack();
+        if (leaveAction(flow.back !== undefined) === 'flow-back') flow.back?.();
+        else goBack();
         return;
       case 'stay':
         // Linking or adding agents is under way; the screen moves on by itself.
@@ -497,6 +502,10 @@ export function LinkComputer({
           </>
         );
     }
+  }
+
+  if (REDESIGN && state.step === 'done' && state.callFirst !== undefined) {
+    return <ReadyStep agent={{ id: state.callFirst.agentId, name: state.callFirst.name }} />;
   }
 
   return (

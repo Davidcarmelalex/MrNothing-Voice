@@ -25,6 +25,8 @@ vi.mock('@/auth', () => ({
   useAuth: () => ({ status: 'signed_out' }),
   authController: () => ({ appleAvailable: true }),
 }));
+vi.mock('@/auth/sign-in-options', async () => import('../auth/sign-in-options'));
+vi.mock('@/config/redesign', () => ({ REDESIGN: false }));
 vi.mock('@/components/Brand', () => ({ TwringLockup: 'TwringLockup' }));
 vi.mock('@/components/ErrorNotice', () => ({ ErrorNotice: 'ErrorNotice' }));
 vi.mock('@/components/GhostButton', () => ({ GhostButton: 'GhostButton' }));

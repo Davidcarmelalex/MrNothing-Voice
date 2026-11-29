@@ -1,0 +1,30 @@
+export interface FinishedAction {
+  kind: 'primary' | 'ghost';
+  label: string;
+  does: 'settings' | 'retry' | 'close' | 'connect';
+}
+
+const done: FinishedAction = { kind: 'ghost', label: 'Done', does: 'close' };
+
+/**
+ * The buttons under a finished call. A demo call (spec 5.3 path A) leads on to connecting the
+ * person's own agent, even after a refusal such as today's demo calls being used up.
+ */
+export function finishedActions(input: {
+  needsSettings: boolean;
+  failed: boolean;
+  retryable: boolean;
+  demo: boolean;
+}): FinishedAction[] {
+  if (input.needsSettings) {
+    return [{ kind: 'primary', label: 'Open Settings', does: 'settings' }, done];
+  }
+  if (input.demo) {
+    return [{ kind: 'primary', label: 'Connect your own agent', does: 'connect' }, done];
+  }
+  if (input.failed && input.retryable) {
+    return [{ kind: 'primary', label: 'Try again', does: 'retry' }, done];
+  }
+  if (input.failed) return [done];
+  return [{ kind: 'primary', label: 'Call again', does: 'retry' }, done];
+}

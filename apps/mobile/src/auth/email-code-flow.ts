@@ -26,6 +26,13 @@ export function emailCodeActions(controller: () => EmailCodeSender | undefined):
 /** How long "Send again" stays off after a code goes out. */
 export const RESEND_AFTER_MS = 60_000;
 
+/** Before sending: one @, something on both sides, a dot in the domain, no spaces. */
+export function isEmailLike(text: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.trim());
+}
+
+export const EMAIL_FORMAT_COPY = 'Enter your full email address, like name@example.com.';
+
 /** What a typed or pasted code means: digits only, the first 6. "123 456" and "12-34-56" both work. */
 export function cleanCode(text: string): string {
   return text.replace(/\D/g, '').slice(0, 6);
@@ -86,6 +93,10 @@ export function createEmailCodeFlow(deps: {
     snapshot: (): EmailCodeFlowState => (snapshot ??= read()),
     async submitEmail(email: string) {
       if (s.busy) return;
+      if (!isEmailLike(email)) {
+        set({ ...s, email, error: EMAIL_FORMAT_COPY });
+        return;
+      }
       set({ ...s, email, busy: true, error: undefined });
       const failure = await deps.send(email);
       set(

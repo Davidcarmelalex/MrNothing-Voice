@@ -10,7 +10,10 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { useAuth } from '@/auth';
 import { checkAccess, useAccess, useAccessIdentity } from '@/access/store';
+import { StartupWait } from '@/components/StartupWait';
+import { REDESIGN } from '@/config/redesign';
 import { mobileEnv } from '@/config/env';
+import { useSlowStart } from '@/hooks/slow-start';
 import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
 import { callBackgroundService } from '@/platform/call-service';
@@ -60,6 +63,12 @@ function RootLayout() {
   const member = signedIn && sameAccount && access.status === 'member';
   const accessPending =
     signedIn && (!sameAccount || access.status === 'unknown' || access.status === 'checking');
+  const waiting = loading || accessPending || !fontsReady;
+  const slow = useSlowStart(REDESIGN && waiting);
+  useEffect(() => {
+    // The splash gives way to "Still connecting..." on a slow first open (spec 5.1).
+    if (slow) SplashScreen.hide();
+  }, [slow]);
 
   useEffect(() => {
     void checkAccess(auth);
@@ -100,7 +109,7 @@ function RootLayout() {
   const full = signedIn && sameAccount && access.status === 'full';
   useRingCoordinator(ringState({ loading, signedIn, member, full }));
 
-  if (loading || accessPending || !fontsReady) return null;
+  if (waiting) return slow ? <StartupWait /> : null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>

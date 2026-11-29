@@ -80,4 +80,9 @@ export interface MicrophonePermissionService {
   request(): Promise<MicrophonePermission>;
   /** The current permission, never prompting (readiness checklist). */
   status(): Promise<MicrophonePermission>;
+  /**
+   * Shows the system prompt where `request()` does not (iOS prompts on first capture): only the
+   * readiness checklist calls it, after its own reason line. Absent where `request()` prompts.
+   */
+  prompt?(): Promise<MicrophonePermission>;
 }

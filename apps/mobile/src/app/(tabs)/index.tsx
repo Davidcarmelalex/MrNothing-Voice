@@ -6,6 +6,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { agentCache, OFFLINE_SAVED_AGENTS } from '@/agents/agent-cache';
 import { homeRow } from '@/agents/home-rows';
 import { twringApi } from '@/api';
+import { useAuth } from '@/auth';
 import { startCall } from '@/call/start';
 import { Avatar } from '@/components/Avatar';
 import { TwringLockup } from '@/components/Brand';
@@ -17,10 +18,24 @@ import { ListRow } from '@/components/ListRow';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
 import { Skeleton } from '@/components/Skeleton';
+import { TextButton } from '@/components/TextButton';
 import { mobileEnv } from '@/config/env';
+import { REDESIGN } from '@/config/redesign';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { STATUS_POLL_MS, useResource } from '@/hooks/useResource';
-import { onboardingSeen, shouldShowOnboarding } from '@/onboarding/state';
+import {
+  firstRunDecision,
+  firstRunShownThisRun,
+  firstRunUser,
+  loadOnboardingSeen,
+  noteFirstRunShown,
+  onboardingSeen,
+  rememberOnboardingSeen,
+  seenForUser,
+  seenInProcess,
+  shouldShowOnboarding,
+} from '@/onboarding/state';
+import { DEMO_TARGET } from '@/onboarding/first-run';
 import { unseenMissed } from '@/ring/missed';
 import { markMissedSeen, missedLastSeen } from '@/ring/missed-seen';
 import { radius, space, type, usePalette } from '@/theme/tokens';
@@ -63,11 +78,49 @@ export default function AgentsScreen() {
   const agents = useResource(load, { pollMs: STATUS_POLL_MS, cache: savedAgents });
   const chats = useChatList();
   const [missed, markSeen] = useUnseenMissed();
+  const auth = useAuth();
+  const userId = firstRunUser(auth);
+  const [firstRunLoaded, setFirstRunLoaded] = useState<
+    { userId: string; value: boolean } | undefined
+  >(undefined);
+  // Keyed by account: another account's flag never decides this one's first run.
+  const firstRunSeen =
+    userId !== undefined && seenInProcess(userId) ? true : seenForUser(firstRunLoaded, userId);
   useEffect(() => {
-    // Only a fresh list decides onboarding: a saved one may be out of date.
-    if (agents.data && !agents.stale && shouldShowOnboarding(agents.data.length, onboardingSeen()))
+    if (!REDESIGN || userId === undefined) return;
+    let live = true;
+    void loadOnboardingSeen(userId).then((value) => {
+      if (live) setFirstRunLoaded({ userId, value });
+    });
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+  useEffect(() => {
+    if (!REDESIGN) {
+      // Only a fresh list decides onboarding: a saved one may be out of date.
+      if (
+        agents.data &&
+        !agents.stale &&
+        shouldShowOnboarding(agents.data.length, onboardingSeen())
+      )
+        router.replace('/onboarding');
+      return;
+    }
+    if (userId === undefined) return;
+    const decision = firstRunDecision({
+      agentCount: agents.data?.length,
+      stale: agents.stale,
+      seen: firstRunSeen,
+      shownThisRun: firstRunShownThisRun(),
+    });
+    if (decision === 'show') {
+      noteFirstRunShown();
       router.replace('/onboarding');
-  }, [agents.data, agents.stale]);
+    } else if (decision === 'skip-and-remember') {
+      rememberOnboardingSeen(userId);
+    }
+  }, [agents.data, agents.stale, firstRunSeen, userId]);
   if (!mobileEnv.ok)
     return (
       <Screen title="Twring">
@@ -135,6 +188,13 @@ export default function AgentsScreen() {
             ? 'No agents yet. Connect one to call it.'
             : 'No agents yet. Connect one to start a chat or call.'}
         </Text>
+      )}
+      {empty && REDESIGN && (
+        <TextButton
+          label="Hear a demo call"
+          accessibilityHint="Calls the Twring demo line"
+          onPress={() => startCall(DEMO_TARGET)}
+        />
       )}
       <View>
         {sorted.map((agent) => {
