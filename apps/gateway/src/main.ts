@@ -10,6 +10,7 @@ import {
 } from '@twring/config/gateway';
 import {
   DEMO_CALLS_PER_DAY,
+  TEST_RINGS_PER_DAY,
   SEALED_CHAT_FEATURE,
   SEALED_FILES_FEATURE,
   SEALED_WORKING_FEATURE,
@@ -876,6 +877,10 @@ const app = buildApp({
     service: ringService,
     connectorRatePerMinute: env.CONNECTOR_SOCKET_RATE_PER_MINUTE,
     writeRatePerMinute: env.AGENT_WRITE_RATE_PER_MINUTE,
+    testRings: new DailyLimits(
+      new JsonFileCollection(join(env.CORD_DATA_DIR, 'test-rings.json'), dailyUsageRowSchema),
+      { callSeconds: 0, calls: TEST_RINGS_PER_DAY },
+    ),
   },
   ...((tts ?? xaiSamples) && {
     voiceSamples: {

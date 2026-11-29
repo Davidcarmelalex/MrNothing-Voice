@@ -494,3 +494,7 @@ export const ringAnswerResponseSchema = z.union([
   z.object({ mode: z.literal('chat'), agent_id: agentIdSchema }),
 ]);
 export type RingAnswerResponse = z.infer<typeof ringAnswerResponseSchema>;
+
+/** `POST /v1/ring/test`: when the test ring will arrive (redesign spec 5.5). */
+export const testRingResponseSchema = z.object({ ring_at: z.iso.datetime() }).strict();
+export type TestRingResponse = z.infer<typeof testRingResponseSchema>;

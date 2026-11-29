@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import {
+  DEMO_AGENT_ID,
   RING_INVITE_TTL_MS,
   RING_RATE_PER_AGENT_PER_HOUR,
   userRef,
@@ -87,6 +88,8 @@ export interface RingTarget {
   reason: string;
   sessionRef?: string;
   messageId?: string;
+  /** Set only by `POST /v1/ring/test`: the one caller allowed to ring as the demo line. */
+  testRing?: true;
 }
 
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
@@ -193,6 +196,10 @@ export class RingService {
   async ring(target: RingTarget): Promise<{ invite: InviteRecord } | { refused: RingRefusal }> {
     const { stores } = this.options;
     const now = this.now();
+    // The demo line is not a saved agent: only the test-ring route may ring as it.
+    if (target.agentId === DEMO_AGENT_ID && target.testRing !== true) {
+      return { refused: 'agent_not_saved' };
+    }
     if (ownerUnavailable(await stores.settings.get(target.userId), now)) {
       return { refused: 'owner_unavailable' };
     }
