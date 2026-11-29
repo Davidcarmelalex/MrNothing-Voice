@@ -145,7 +145,7 @@ vi.mock('@/theme/tokens', () => {
   const of = (value: unknown) =>
     new Proxy({}, { get: (_, key) => (typeof key === 'symbol' ? undefined : value) });
   const flat = of(0);
-  return { callPalette: flat, radius: flat, space: flat, type: of({}) };
+  return { callPalette: flat, glow: of(''), radius: flat, space: flat, type: of({}) };
 });
 
 const { default: IncomingCallScreen } = await import('../app/incoming/[inviteId]');

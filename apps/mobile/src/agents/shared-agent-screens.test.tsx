@@ -110,6 +110,7 @@ vi.mock('@/threads/useChatExport', () => ({
 }));
 vi.mock('@/theme/tokens', () => ({
   usePalette: () => ({}),
+  callPalette: new Proxy({}, { get: () => '' }),
   space: { xs: 1, sm: 1, md: 1, lg: 1 },
   radius: { md: 1 },
   type: new Proxy({}, { get: () => ({}) }),
