@@ -18,8 +18,10 @@ export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Pr
   const [ring, setRing] = useState(() => ringPlatform.permissions());
   const [microphone, setMicrophone] = useState<MicrophonePermission>('undetermined');
   const refresh = useCallback(() => {
-    setRing(ringPlatform.permissions());
-    void microphonePermission.status().then(setMicrophone);
+    void microphonePermission.status().then((status) => {
+      setRing(ringPlatform.permissions());
+      setMicrophone(status);
+    });
   }, []);
   useEffect(() => {
     refresh();

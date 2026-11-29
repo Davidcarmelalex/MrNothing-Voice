@@ -57,8 +57,8 @@ it('ticks done rows and offers Allow on the rest', () => {
   const nodes = all(ReadinessChecklist({ rows, onFix }));
   const allow = nodes.filter((n) => n.type === 'TextButton');
   expect(allow).toHaveLength(1);
-  expect(allow[0]!.props.label).toBe('Allow');
-  (allow[0]!.props.onPress as () => void)();
+  expect(allow[0].props.label).toBe('Allow');
+  (allow[0].props.onPress as () => void)();
   expect(onFix).toHaveBeenCalledWith('battery');
   expect(nodes.some((n) => n.type === 'Icon' && n.props.name === 'check')).toBe(true);
 });
@@ -73,7 +73,7 @@ it('reads each row as one item with its state', () => {
 });
 
 it('shows the hint only on rows still to do', () => {
-  const text = all(ReadinessChecklist({ rows: [{ ...rows[1]!, done: true }], onFix: vi.fn() }))
+  const text = all(ReadinessChecklist({ rows: [{ ...rows[1], done: true }], onFix: vi.fn() }))
     .filter((n) => n.type === 'Text')
     .map((n) => n.props.children);
   expect(text).not.toContain('Tap Battery, then Unrestricted.');
