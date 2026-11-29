@@ -2,6 +2,9 @@ import type { AdapterCapabilities, AgentEvent, UserTurn } from '@twring/contract
 
 import { systemSleep, type TwringAgentAdapter, type Sleep } from './adapter';
 
+/** The opening turn of an answered test ring (redesign spec 5.5). */
+export const TEST_RING_TURN = 'twring test ring';
+
 export interface FakeAgentOptions {
   /** Delay before the first event, like a model's time to first token. */
   thinkMs?: number;
@@ -10,6 +13,8 @@ export interface FakeAgentOptions {
   /** How long the pretend tool call takes. */
   toolMs?: number;
   sleep?: Sleep;
+  /** The public demo line: no phrases that make Twring look broken. */
+  publicDemo?: boolean;
 }
 
 /** A scripted reply: optional pretend tool work, then text. */
@@ -60,7 +65,9 @@ export class FakeAgentAdapter implements TwringAgentAdapter {
 
   async *sendTurn(turn: UserTurn, signal: AbortSignal): AsyncIterable<AgentEvent> {
     this.turns += 1;
-    const script = fakeReply(turn.text, this.turns);
+    const script = fakeReply(turn.text, this.turns, {
+      publicDemo: this.options.publicDemo === true,
+    });
     let n = 0;
     const next = () => {
       n += 1;
@@ -135,11 +142,18 @@ export const DEMO_FALLBACKS = [
   "That's beyond this demo agent. Ask me to check the weather, explain something at length, or show you some formatting.",
 ];
 
-export function fakeReply(heard: string, turnNumber: number): Script {
+export function fakeReply(
+  heard: string,
+  turnNumber: number,
+  { publicDemo = false }: { publicDemo?: boolean } = {},
+): Script {
   const text = heard.trim();
   const lower = text.toLowerCase();
-  if (lower.includes('simulate silence')) return { text: '', silent: true };
-  if (lower.includes('simulate a failure')) {
+  if (lower === TEST_RING_TURN) {
+    return { text: "Your phone rings fine. That's the test done, so you can hang up." };
+  }
+  if (!publicDemo && lower.includes('simulate silence')) return { text: '', silent: true };
+  if (!publicDemo && lower.includes('simulate a failure')) {
     return { text: 'Let me start on that. ', fail: true };
   }
   if (/\b(check|look up|search|find)\b/.test(lower)) {
