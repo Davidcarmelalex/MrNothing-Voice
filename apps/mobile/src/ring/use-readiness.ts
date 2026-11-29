@@ -53,11 +53,22 @@ export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Pr
           }
           break;
         case 'microphone': {
-          // status() cannot tell a denial from "never asked" on Android, so always try the prompt.
-          // Open system settings only when blocked: a person who just tapped "Don't allow" is not
-          // thrown into Settings. A second tap re-prompts, and Android's second decline comes back
-          // as blocked, so the button never does nothing twice.
-          const result = await (microphonePermission.prompt ?? microphonePermission.request)();
+          // iOS (prompt() exists): once iOS has recorded a denial it shows no prompt again, so a
+          // blocked status means only Settings can help. Otherwise show the prompt and never open
+          // Settings on that tap, even when it comes back blocked: a person who just tapped "Don't
+          // Allow" is not thrown into Settings.
+          // Android (no prompt()): status() cannot tell a denial from "never asked", so always try
+          // the request. Open system settings only when blocked. A second tap re-prompts, and
+          // Android's second decline comes back as blocked, so the button never does nothing twice.
+          if (microphonePermission.prompt) {
+            if ((await microphonePermission.status()) === 'blocked') {
+              await Linking.openSettings();
+            } else {
+              await microphonePermission.prompt();
+            }
+            break;
+          }
+          const result = await microphonePermission.request();
           const stuck =
             result === 'blocked' ||
             (result === 'undetermined' && (await microphonePermission.status()) === 'blocked');
