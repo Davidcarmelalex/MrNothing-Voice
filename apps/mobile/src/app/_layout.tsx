@@ -108,6 +108,11 @@ function RootLayout() {
                 <Stack.Screen name="language" />
                 <Stack.Screen name="agents/[id]/voice" />
                 <Stack.Screen name="agents/[id]/words" />
+                <Stack.Screen name="agents/[id]/media" />
+                <Stack.Screen name="chats/search" />
+                <Stack.Screen name="private/pair" />
+                <Stack.Screen name="private/devices" />
+                <Stack.Screen name="private/recovery" />
                 {/*
             The active call resists accidental dismissal: no swipe-to-close. It fades in over a dark
             background (the call is always dark); other pushes keep the platform default.
