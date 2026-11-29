@@ -1,0 +1,42 @@
+import { DEMO_AGENT_ID } from '@twring/contracts';
+
+export const FIRST_RUN_TOTAL = 3;
+export type FirstRunPath = 'connect' | 'demo';
+
+/** The built-in demo line (spec 5.4): scripted, no tools, 2 minutes, 3 calls a day. */
+export const DEMO_TARGET = { agentId: DEMO_AGENT_ID, name: 'Twring demo' } as const;
+
+export const WELCOME_COPY = {
+  title: 'Call the agent you already use.',
+  body: 'Talk to it the way you would on a phone call.',
+  connect: 'Connect my agent',
+  demo: 'Hear a demo first',
+  caption: 'About 2 minutes.',
+  later: 'Not now',
+} as const;
+
+export const RING_STEP_COPY = {
+  title: 'Make sure it rings',
+  body: 'Allow these so your agent can reach you, even when the phone is locked. You can change them later in Settings.',
+  continue: 'Continue',
+} as const;
+
+let demoFromWelcome = false;
+
+/** The demo call started in first run: its ended screen leads on to Connect (Step 2 of 3). */
+export function markDemoFromFirstRun(): void {
+  demoFromWelcome = true;
+}
+
+export function demoFromFirstRun(): boolean {
+  return demoFromWelcome;
+}
+
+export function clearDemoFromFirstRun(): void {
+  demoFromWelcome = false;
+}
+
+/** `/connect?firstRun=1`: the connect screens show "Step 2 of 3". */
+export function isFirstRunParam(value: unknown): boolean {
+  return value === '1';
+}

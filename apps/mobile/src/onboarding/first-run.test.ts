@@ -1,0 +1,38 @@
+import { DEMO_AGENT_ID } from '@twring/contracts';
+import { expect, it } from 'vitest';
+
+import {
+  clearDemoFromFirstRun,
+  DEMO_TARGET,
+  demoFromFirstRun,
+  isFirstRunParam,
+  markDemoFromFirstRun,
+  WELCOME_COPY,
+} from './first-run';
+
+it('calls the demo line as Twring demo', () => {
+  expect(DEMO_TARGET).toEqual({ agentId: DEMO_AGENT_ID, name: 'Twring demo' });
+});
+
+it('remembers that the demo came from first run until cleared', () => {
+  expect(demoFromFirstRun()).toBe(false);
+  markDemoFromFirstRun();
+  expect(demoFromFirstRun()).toBe(true);
+  clearDemoFromFirstRun();
+  expect(demoFromFirstRun()).toBe(false);
+});
+
+it('reads the first-run route param strictly', () => {
+  expect(isFirstRunParam('1')).toBe(true);
+  expect(isFirstRunParam(['1'])).toBe(false);
+  expect(isFirstRunParam(undefined)).toBe(false);
+});
+
+it('keeps the welcome words of the spec', () => {
+  expect(WELCOME_COPY).toMatchObject({
+    title: 'Call the agent you already use.',
+    connect: 'Connect my agent',
+    demo: 'Hear a demo first',
+    caption: 'About 2 minutes.',
+  });
+});
