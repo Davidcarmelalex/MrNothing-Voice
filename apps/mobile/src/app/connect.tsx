@@ -379,6 +379,7 @@ function WhereStep({
   onBack?: () => void;
 }) {
   const [where, setWhere] = useState<'computer' | 'online' | 'ai-app'>('computer');
+  useHardwareBack(onBack);
   return (
     <Screen
       back={onBack ?? true}

@@ -12,6 +12,11 @@ export function parentStep(where: ConnectWhere): ConnectWhere | undefined {
   return where === 'computer-scan' || where === 'computer-code' ? 'computer' : undefined;
 }
 
+/** Leaving a connect screen: one level up inside Connect (switch on), else the usual goBack. */
+export function leaveAction(hasFlowBack: boolean): 'flow-back' | 'go-back' {
+  return hasFlowBack ? 'flow-back' : 'go-back';
+}
+
 export interface ConnectFlow {
   /** Opened from first run: the screens show "Step 2 of 3", Ready shows "Step 3 of 3". */
   firstRun: boolean;
