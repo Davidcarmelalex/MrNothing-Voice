@@ -236,7 +236,9 @@ describe('opening time', () => {
   });
 
   it('formats the opening time in local time', () => {
-    expect(formatOpensAt(opensAt, 'en-IN')).toContain('5:30');
+    // The phone's own time zone is used in the app; pinned here so the test passes on any machine.
+    expect(formatOpensAt(opensAt, 'en-IN', 'Asia/Kolkata')).toContain('5:30');
+    expect(formatOpensAt(opensAt, 'en-US', 'UTC')).toContain('12:00');
   });
 
   it('re-asks at the opening time, with slack, and lets the person in', async () => {

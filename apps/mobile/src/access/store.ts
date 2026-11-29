@@ -67,9 +67,9 @@ function setFull(email: string | undefined, opensAt: string | undefined): void {
 }
 
 /** Local time of day, like "5:30 AM", for when new places open. */
-export function formatOpensAt(iso: string, locale?: string): string {
+export function formatOpensAt(iso: string, locale?: string, timeZone?: string): string {
   if (Number.isNaN(Date.parse(iso))) return '';
-  return new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', timeZone });
 }
 
 export function useAccess(): AccessState {
