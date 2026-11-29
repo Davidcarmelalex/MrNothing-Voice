@@ -25,7 +25,10 @@ vi.mock('react-native', () => ({
     },
   },
 }));
-vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => mocks.insets }));
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+  useSafeAreaInsets: () => mocks.insets,
+}));
 vi.mock('expo-router', () => ({
   router: { canGoBack: () => false, back: vi.fn(), replace: vi.fn() },
 }));
@@ -40,10 +43,17 @@ vi.mock('./OnCallChip', () => ({ OnCallChip: () => null }));
 
 import { Screen } from './Screen';
 
-function rootPadding(): Record<string, unknown> {
-  const root = Screen({ children: null }) as ReactElement<{ style: unknown[]; testID: string }>;
+function rootStyle(): Record<string, unknown> {
+  const root = Screen({ children: null }) as ReactElement<{
+    edges: string[];
+    style: unknown[];
+    testID: string;
+  }>;
   expect(isValidElement(root)).toBe(true);
+  expect(root.type).toBe('SafeAreaView');
   expect(root.props.testID).toBe('screen');
+  // Top is not a native edge: it comes from the provider, the other edges from SafeAreaView.
+  expect(root.props.edges).toEqual(['bottom', 'left', 'right']);
   return Object.assign({}, ...(root.props.style as object[]).flat()) as Record<string, unknown>;
 }
 
@@ -51,19 +61,22 @@ it('pads below the Android status bar when the provider reports no top inset (#2
   mocks.os = 'android';
   mocks.insets = { top: 0, bottom: 0, left: 0, right: 0 };
   mocks.statusBar = 24;
-  expect(rootPadding()).toMatchObject({ paddingTop: 24, paddingBottom: 0 });
+  expect(rootStyle()).toMatchObject({ paddingTop: 24 });
+  expect(rootStyle()).not.toHaveProperty('paddingBottom');
 });
 
 it('uses the larger of the inset and the status bar', () => {
   mocks.os = 'android';
   mocks.insets = { top: 32, bottom: 16, left: 0, right: 0 };
   mocks.statusBar = 24;
-  expect(rootPadding()).toMatchObject({ paddingTop: 32, paddingBottom: 16 });
+  expect(rootStyle()).toMatchObject({ paddingTop: 32 });
+  expect(rootStyle()).not.toHaveProperty('paddingBottom');
 });
 
 it('ignores the status bar height on iOS', () => {
   mocks.os = 'ios';
   mocks.insets = { top: 47, bottom: 34, left: 0, right: 0 };
   mocks.statusBar = 99;
-  expect(rootPadding()).toMatchObject({ paddingTop: 47, paddingBottom: 34 });
+  expect(rootStyle()).toMatchObject({ paddingTop: 47 });
+  expect(rootStyle()).not.toHaveProperty('paddingBottom');
 });

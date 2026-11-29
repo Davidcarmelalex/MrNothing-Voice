@@ -10,14 +10,13 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOnCall } from '@/call/on-call';
 import { type, usePalette } from '@/theme/tokens';
 
 import { TwringLockup } from './Brand';
 import { IconButton } from './IconButton';
-import { callFramePadding } from './call/CallScreenFrame';
 import { OnCallChip } from './OnCallChip';
 
 interface Props {
@@ -59,16 +58,18 @@ export function Screen({
   const chip = onCall.active ? <OnCallChip startedAt={onCall.connectedAt} /> : undefined;
   const branded = brand && title !== undefined;
   // The native SafeAreaView sometimes reported no top inset on Android, putting Back under the
-  // clock (#248); the provider plus the status bar height never does.
+  // clock (#248), so the top comes from the provider plus the status bar height. The bottom and
+  // side edges stay native: the provider's full-screen bottom inset would double-pad tab screens.
   const insets = useSafeAreaInsets();
   const statusBarHeight = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0;
   return (
-    <View
+    <SafeAreaView
+      edges={['bottom', 'left', 'right']}
       testID="screen"
       style={[
         styles.container,
         { backgroundColor: palette.background },
-        callFramePadding(insets, 0, statusBarHeight),
+        { paddingTop: Math.max(insets.top, statusBarHeight) },
       ]}
     >
       {branded ? (
@@ -124,7 +125,7 @@ export function Screen({
         </ScrollView>
         {footer !== undefined && <View style={styles.footer}>{footer}</View>}
       </KeyboardAvoidingView>
-    </View>
+    </SafeAreaView>
   );
 }
 
