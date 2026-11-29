@@ -11,7 +11,7 @@ A change is done only when users can get it. Staging comes before production, an
 | --- | --- |
 | Gateway | Deploy to the server. |
 | Connector | `pnpm --filter @twring/connector bundle`, publish the bundle to `/downloads` on the server, then run the site deploy script with `DEPLOY_SITE_CONNECTOR` so the self-host versions file records the bundle's digest. Commit that file. |
-| App | New Android and iOS builds. |
+| App | New Android and iOS builds. Publish the Android APK to `/downloads` under its build name and also as `twring.apk`, the fixed link the join page gives Android users. |
 | Plugins and integrations (Hermes) | They ship separately from the app. When a shared behaviour changes, check them too, and bump their version only if their own code changed. |
 
 Find scripts and files by what they contain, not by a remembered path:
