@@ -82,8 +82,8 @@ it('does not set state after unmount', async () => {
   expect(h.setRing).not.toHaveBeenCalled();
 });
 
+it('fix() swallows a rejecting platform call and still refreshes', async () => {
   const readiness = useReadiness();
-  const { fix } = useReadiness();
   await flush();
   h.setMicrophone.mockClear();
   h.request.mockRejectedValue(new Error('denied'));
