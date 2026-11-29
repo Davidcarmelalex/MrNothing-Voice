@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   cleanups: [] as (() => void)[],
   status: vi.fn(),
   request: vi.fn(),
+  prompt: vi.fn(),
   allow: vi.fn(),
   openNotificationSettings: vi.fn(),
   permissions: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock('react-native', () => ({
   Platform: { OS: 'android', constants: {} },
 }));
 vi.mock('@/platform/microphone', () => ({
-  microphonePermission: { status: h.status, request: h.request },
+  microphonePermission: { status: h.status, request: h.request, prompt: h.prompt },
 }));
 vi.mock('@/platform/ring', () => ({
   ringPlatform: {
@@ -54,6 +55,7 @@ beforeEach(() => {
   h.setMicrophone.mockReset();
   h.status.mockReset().mockResolvedValue('granted');
   h.request.mockReset().mockResolvedValue('granted');
+  h.prompt.mockReset().mockResolvedValue('granted');
   h.allow.mockReset().mockResolvedValue(true);
   h.openNotificationSettings.mockReset();
   h.permissions.mockReset().mockReturnValue({ notifications: false });
@@ -86,9 +88,17 @@ it('fix() swallows a rejecting platform call and still refreshes', async () => {
   const readiness = useReadiness();
   await flush();
   h.setMicrophone.mockClear();
-  h.request.mockRejectedValue(new Error('denied'));
+  h.prompt.mockRejectedValue(new Error('denied'));
   await expect(readiness.fix('microphone')).resolves.toBeUndefined();
   await flush();
   expect(h.status).toHaveBeenCalledTimes(2);
   expect(h.setMicrophone).toHaveBeenCalledWith('granted');
+});
+
+it('uses the up-front prompt when the platform has one', async () => {
+  const readiness = useReadiness();
+  await flush();
+  await readiness.fix('microphone');
+  expect(h.prompt).toHaveBeenCalledTimes(1);
+  expect(h.request).not.toHaveBeenCalled();
 });

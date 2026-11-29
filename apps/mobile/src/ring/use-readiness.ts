@@ -57,7 +57,7 @@ export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Pr
           // Open system settings only when blocked: a person who just tapped "Don't allow" is not
           // thrown into Settings. A second tap re-prompts, and Android's second decline comes back
           // as blocked, so the button never does nothing twice.
-          const result = await microphonePermission.request();
+          const result = await (microphonePermission.prompt ?? microphonePermission.request)();
           const stuck =
             result === 'blocked' ||
             (result === 'undetermined' && (await microphonePermission.status()) === 'blocked');
