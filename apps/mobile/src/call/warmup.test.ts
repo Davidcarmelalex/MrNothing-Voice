@@ -145,3 +145,20 @@ it('warms on the first press after a cold start, once the stored value has loade
   expect(env.store.getItemAsync).toHaveBeenCalledTimes(1);
   expect(env.prepare).toHaveBeenCalledWith('wss://stored.example');
 });
+
+it('persists the second value when two are remembered in a row', async () => {
+  const { rememberLiveKitUrl } = await loadWarmup();
+  rememberLiveKitUrl('https://a.example', 'wss://one.example');
+  rememberLiveKitUrl('https://a.example', 'wss://two.example');
+  await flush();
+  expect(env.store.setItemAsync).toHaveBeenCalledTimes(2);
+  expect(env.store.setItemAsync).toHaveBeenNthCalledWith(
+    1,
+    'twring.livekit_url',
+    JSON.stringify({ server: 'https://a.example', url: 'wss://one.example' }),
+  );
+  expect(env.store.setItemAsync).toHaveBeenLastCalledWith(
+    'twring.livekit_url',
+    JSON.stringify({ server: 'https://a.example', url: 'wss://two.example' }),
+  );
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 
 import type { MicrophonePermission } from '@/call/transport';
@@ -17,21 +17,34 @@ function manufacturer(): string | undefined {
 export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Promise<void> } {
   const [ring, setRing] = useState(() => ringPlatform.permissions());
   const [microphone, setMicrophone] = useState<MicrophonePermission>('undetermined');
+  const active = useRef(true);
   const refresh = useCallback(() => {
-    void microphonePermission.status().then((status) => {
-      setRing(ringPlatform.permissions());
-      setMicrophone(status);
-    });
+    // A failed microphone read keeps the previous microphone state; ring permissions are re-read.
+    void microphonePermission
+      .status()
+      .then(
+        (status): MicrophonePermission | undefined => status,
+        () => undefined,
+      )
+      .then((status) => {
+        if (!active.current) return;
+        setRing(ringPlatform.permissions());
+        if (status !== undefined) setMicrophone(status);
+      });
   }, []);
   useEffect(() => {
+    active.current = true;
     refresh();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
     });
-    return () => subscription.remove();
+    return () => {
+      active.current = false;
+      subscription.remove();
+    };
   }, [refresh]);
 
-  const fix = useCallback(
+  const fixOne = useCallback(
     async (id: ReadinessId) => {
       switch (id) {
         case 'notifications':
@@ -61,9 +74,21 @@ export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Pr
           ringPlatform.openRingChannelSettings();
           break;
       }
-      refresh();
     },
-    [refresh, ring.notifications],
+    [ring.notifications],
+  );
+
+  const fix = useCallback(
+    async (id: ReadinessId) => {
+      try {
+        await fixOne(id);
+      } catch {
+        // A platform call that fails leaves the row as it was; the re-read below shows the truth.
+      } finally {
+        refresh();
+      }
+    },
+    [fixOne, refresh],
   );
 
   const rows = readinessRows({

@@ -76,14 +76,12 @@ export function rememberLiveKitUrl(server: string, url: string): void {
   if (!url.startsWith('wss://')) return;
   ensureLoaded();
   if (remembered?.server === server && remembered.url === url) return;
-  remembered = { server, url };
-  try {
-    void Promise.resolve()
-      .then(() => secureStore.setItemAsync(STORAGE_KEY, JSON.stringify(remembered)))
-      .catch(() => undefined);
-  } catch {
-    // Warm-up is best effort: a failed save only costs the speed-up after a restart.
-  }
+  const next: Remembered = { server, url };
+  remembered = next;
+  // Best effort: a failed save only costs the speed-up after a restart.
+  void Promise.resolve()
+    .then(() => secureStore.setItemAsync(STORAGE_KEY, JSON.stringify(next)))
+    .catch(() => undefined);
 }
 
 /** The warm-up address: the remembered URL, but only for the server that is active now. */

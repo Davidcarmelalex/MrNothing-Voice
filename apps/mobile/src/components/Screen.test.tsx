@@ -61,22 +61,25 @@ it('pads below the Android status bar when the provider reports no top inset (#2
   mocks.os = 'android';
   mocks.insets = { top: 0, bottom: 0, left: 0, right: 0 };
   mocks.statusBar = 24;
-  expect(rootStyle()).toMatchObject({ paddingTop: 24 });
-  expect(rootStyle()).not.toHaveProperty('paddingBottom');
+  const style = rootStyle();
+  expect(style).toMatchObject({ paddingTop: 24 });
+  expect(style).not.toHaveProperty('paddingBottom');
 });
 
 it('uses the larger of the inset and the status bar', () => {
   mocks.os = 'android';
   mocks.insets = { top: 32, bottom: 16, left: 0, right: 0 };
   mocks.statusBar = 24;
-  expect(rootStyle()).toMatchObject({ paddingTop: 32 });
-  expect(rootStyle()).not.toHaveProperty('paddingBottom');
+  const style = rootStyle();
+  expect(style).toMatchObject({ paddingTop: 32 });
+  expect(style).not.toHaveProperty('paddingBottom');
 });
 
 it('ignores the status bar height on iOS', () => {
   mocks.os = 'ios';
   mocks.insets = { top: 47, bottom: 34, left: 0, right: 0 };
   mocks.statusBar = 99;
-  expect(rootStyle()).toMatchObject({ paddingTop: 47 });
-  expect(rootStyle()).not.toHaveProperty('paddingBottom');
+  const style = rootStyle();
+  expect(style).toMatchObject({ paddingTop: 47 });
+  expect(style).not.toHaveProperty('paddingBottom');
 });

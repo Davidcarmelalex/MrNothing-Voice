@@ -441,8 +441,9 @@ export class CallController {
       void this.endOnServer(session.call_id);
       return;
     }
-    // Media waits for the prompt. A hang-up or failure during it already ended the server call
-    // through release() (callId is set), so nothing more to end here.
+    // Media waits for the prompt. A hang-up or failure during it is already handled: if the call id
+    // was known before the abort, release() ended the server call; if the abort came before create
+    // resolved, the not-current check right after create ended it. Nothing more to end here.
     await backgroundReady;
     if (!this.current(attempt)) return;
     this.dispatch({ type: 'SESSION_CREATED', callId: session.call_id });
