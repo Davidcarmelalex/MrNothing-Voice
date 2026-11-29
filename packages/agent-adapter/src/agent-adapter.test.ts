@@ -302,6 +302,16 @@ describe('public demo line', () => {
     expect(next.text).toBe(`${DEMO_LINE.interrupted} ${DEMO_LINE.close}`);
   });
 
+  it('keeps a line that was cut off before any words went out', async () => {
+    const { agent, say } = demoAgent();
+    const controller = new AbortController();
+    controller.abort(new Error('superseded'));
+    await expect(
+      collect(agent.sendTurn(at(T0, 'hello', 'turn_0'), controller.signal)),
+    ).rejects.toThrow('superseded');
+    expect((await say(T0 + 500, 'hello again', 'turn_1')).text).toBe(DEMO_LINE.greeting);
+  });
+
   it('ignores a bad start time instead of guessing', async () => {
     const { agent, say } = demoAgent();
     await say(T0, 'hello', 'turn_0');

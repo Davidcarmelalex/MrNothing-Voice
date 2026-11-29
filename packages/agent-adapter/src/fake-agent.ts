@@ -43,6 +43,13 @@ const TALKED_OVER_SHARE = 0.6;
  * The public demo line's script, one per call: greeting, what Twring is, then the close (repeated
  * after that). The first time the caller talks over a line, the next reply first says it stopped.
  */
+interface DemoLineReply {
+  text: string;
+  words: number;
+  /** It starts with the "I stopped" line. */
+  stopped: boolean;
+}
+
 export class DemoLineScript {
   private step = 0;
   private saidStopped = false;
@@ -54,17 +61,22 @@ export class DemoLineScript {
     return startedAt < this.last.endsBy;
   }
 
-  next(talkedOver: boolean): { text: string; words: number } {
+  /** The line the next reply speaks; nothing is used up until `spoke` confirms it started. */
+  next(talkedOver: boolean): DemoLineReply {
     const line = DEMO_STEPS[Math.min(this.step, DEMO_STEPS.length - 1)]!;
-    this.step += 1;
     const stopped = talkedOver && !this.saidStopped;
-    if (stopped) this.saidStopped = true;
     const text = stopped ? `${DEMO_LINE.interrupted} ${line}` : line;
-    return { text, words: text.split(/\s+/).length };
+    return { text, words: text.split(/\s+/).length, stopped };
+  }
+
+  /** The reply began streaming: its line counts as said. */
+  spoke(reply: DemoLineReply): void {
+    this.step += 1;
+    if (reply.stopped) this.saidStopped = true;
   }
 
   /** The line's text has all streamed out at `at` (ms); its audio is still playing. */
-  finished(line: { words: number }, at: number): void {
+  finished(line: DemoLineReply, at: number): void {
     this.last = { endsBy: at + line.words * DEMO_MS_PER_WORD * TALKED_OVER_SHARE };
   }
 }
@@ -131,11 +143,19 @@ export class FakeAgentAdapter implements TwringAgentAdapter {
     }
     const talkedOver = this.demo.talkedOver(Date.parse(turn.startedAt));
     const line = this.demo.next(talkedOver);
+    let spoke = false;
     try {
-      yield* this.stream(turn, signal, { text: line.text });
+      for await (const event of this.stream(turn, signal, { text: line.text })) {
+        if (!spoke && event.type === 'text.delta') {
+          spoke = true;
+          this.demo.spoke(line);
+        }
+        yield event;
+      }
     } finally {
       // Also when the caller cuts the stream off: the next turn then counts as talking over it.
-      this.demo.finished(line, this.now());
+      // A turn cut off before any words were sent said nothing, so the line is still to come.
+      if (spoke) this.demo.finished(line, this.now());
     }
   }
 
