@@ -35,6 +35,14 @@ import {
   type TransportEvent,
 } from './transport';
 
+/**
+ * Warms DNS, TLS and LiveKit's region pick for `url` before a call exists (press-in on Call).
+ * Needs no token and creates no room, so it costs nothing on the server.
+ */
+export function prepareLiveKit(url: string): Promise<void> {
+  return new Room().prepareConnection(url);
+}
+
 /** Status packets are UTF-8 JSON (captions can hold any language); oversized ones are dropped. */
 const utf8 = new TextDecoder('utf-8');
 function decodeStatus(payload: Uint8Array): string | undefined {
