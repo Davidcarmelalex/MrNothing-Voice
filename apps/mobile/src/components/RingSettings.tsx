@@ -14,6 +14,8 @@ import { ringPlatform, type RingPermissions } from '@/platform/ring';
 import type { RingSettings as Settings } from '@/ring/protocol';
 import { allowNotifications } from '@/ring/service';
 import {
+  applyFields,
+  createSaveQueue,
   createSettingsReadGate,
   deviceTimeZone,
   formFromSettings,
@@ -22,6 +24,8 @@ import {
   ringSummary,
   settingsFromForm,
   type RingSettingsForm,
+  type SaveField,
+  type SaveOutcome,
 } from '@/ring/settings';
 import { font } from '@/theme/fonts';
 import { radius, space, type, usePalette } from '@/theme/tokens';
@@ -99,8 +103,13 @@ export function RingSettings({
   const permissions = usePermissions();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [form, setForm] = useState<RingSettingsForm | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<{ error: ErrorCopy; next: RingSettingsForm }>();
+  const [pending, setPending] = useState<ReadonlySet<SaveField>>(new Set());
+  const saving = pending.size > 0;
+  const [saveError, setSaveError] = useState<{
+    error: ErrorCopy;
+    next: RingSettingsForm;
+    fields: ReadonlySet<SaveField>;
+  }>();
   const [resultSheet, setResultSheet] = useState(false);
   const [invalid, setInvalid] = useState<'start' | 'end' | undefined>(undefined);
 
@@ -140,8 +149,54 @@ export function RingSettings({
     );
     return () => controller.abort();
   }
+  // Saves run one at a time; the queue is created once and reads the latest run through a ref.
+  const runRef = useRef<(form: RingSettingsForm) => Promise<SaveOutcome | undefined>>(() =>
+    Promise.resolve(undefined),
+  );
+  const queueRef = useRef<ReturnType<typeof createSaveQueue> | undefined>(undefined);
+  useEffect(() => {
+    queueRef.current = createSaveQueue({
+      run: (next) => runRef.current(next),
+      onPending: setPending,
+      onSettled: (outcome, fields, sent) => {
+        if (outcome === undefined) return;
+        if (!outcome.ok) setSaveError({ error: apiErrorCopy(outcome.error), next: sent, fields });
+        setForm((current) =>
+          current === undefined ? current : applyFields(current, fields, outcome.form),
+        );
+      },
+    });
+  }, []);
   // Settings change on other phones and the web: read them on every visit and return to the app.
   useFocusRefresh(fetchSettings);
+  useEffect(() => {
+    runRef.current = async (next) => {
+      const api = twringApi();
+      if (api === undefined) return undefined;
+      const previous = loadedRef.current;
+      const check = settingsFromForm(next, deviceTimeZone(), previous, chatsAvailable);
+      if (!check.ok) {
+        setInvalid(check.field);
+        return undefined;
+      }
+      setInvalid(undefined);
+      readGate.saveStarted();
+      setSaveError(undefined);
+      const result = await persistRingSettings(
+        check.settings,
+        previous ?? check.settings,
+        (request) => api.updateRingSettings(request),
+      );
+      readGate.saveEnded();
+      if (result.ok) {
+        loadedRef.current = result.settings;
+        setLoad({ state: 'loaded', settings: result.settings });
+      }
+      return result.ok
+        ? { ok: true, form: result.form }
+        : { ok: false, form: result.form, error: result.error };
+    };
+  });
   function reload() {
     setLoad({ state: 'loading' });
     fetchSettings();
@@ -150,31 +205,10 @@ export function RingSettings({
   if (!ringPlatform.supported && !chatsAvailable)
     return footer === undefined ? null : <SettingsGroup title="Calls">{footer}</SettingsGroup>;
 
-  function save(next: RingSettingsForm) {
-    const api = twringApi();
-    if (api === undefined) return;
+  function save(next: RingSettingsForm, field: SaveField | readonly SaveField[]) {
+    if (twringApi() === undefined) return;
     setForm(next);
-    const previous = load.state === 'loaded' ? load.settings : undefined;
-    const check = settingsFromForm(next, deviceTimeZone(), previous, chatsAvailable);
-    if (!check.ok) {
-      setInvalid(check.field);
-      return;
-    }
-    setInvalid(undefined);
-    setSaving(true);
-    readGate.saveStarted();
-    setSaveError(undefined);
-    void persistRingSettings(check.settings, previous ?? check.settings, (request) =>
-      api.updateRingSettings(request),
-    ).then((result) => {
-      setSaving(false);
-      readGate.saveEnded();
-      setForm(result.form);
-      if (result.ok) {
-        loadedRef.current = result.settings;
-        setLoad({ state: 'loaded', settings: result.settings });
-      } else setSaveError({ error: apiErrorCopy(result.error), next });
-    });
+    queueRef.current?.enqueue(next, field);
   }
 
   const ready = permissions.notifications && permissions.fullScreen && permissions.channel;
@@ -279,7 +313,7 @@ export function RingSettings({
                     onPress={() => {
                       setResultSheet(false);
                       if (form.afterCallResult !== 'ring')
-                        save({ ...form, afterCallResult: 'ring' });
+                        save({ ...form, afterCallResult: 'ring' }, 'afterCallResult');
                     }}
                   />
                   <Choice
@@ -288,7 +322,7 @@ export function RingSettings({
                     onPress={() => {
                       setResultSheet(false);
                       if (form.afterCallResult !== 'message')
-                        save({ ...form, afterCallResult: 'message' });
+                        save({ ...form, afterCallResult: 'message' }, 'afterCallResult');
                     }}
                   />
                   <Text style={[type.caption, { color: palette.textSecondary }]}>
@@ -310,8 +344,10 @@ export function RingSettings({
                 label="Call transcripts in chat"
                 hint="After each call, what you and your agent said appears on the call in its chat. Not in private chats."
                 value={form.callTranscripts ?? false}
-                disabled={saving}
-                onChange={(callTranscripts) => save({ ...form, callTranscripts })}
+                disabled={pending.has('callTranscripts')}
+                onChange={(callTranscripts) =>
+                  save({ ...form, callTranscripts }, 'callTranscripts')
+                }
               />
             )}
           {ringPlatform.supported && (
@@ -319,8 +355,8 @@ export function RingSettings({
               label="Do not disturb"
               hint="Agents cannot ring you. You can still call them."
               value={form.dnd}
-              disabled={saving}
-              onChange={(dnd) => save({ ...form, dnd })}
+              disabled={pending.has('dnd')}
+              onChange={(dnd) => save({ ...form, dnd }, 'dnd')}
             />
           )}
           {ringPlatform.supported && (
@@ -328,8 +364,8 @@ export function RingSettings({
               label="Quiet hours"
               hint={`No rings between these times (${deviceTimeZone()}).`}
               value={form.quietEnabled}
-              disabled={saving}
-              onChange={(quietEnabled) => save({ ...form, quietEnabled })}
+              disabled={pending.has('quietEnabled')}
+              onChange={(quietEnabled) => save({ ...form, quietEnabled }, 'quietEnabled')}
             />
           )}
           {ringPlatform.supported && form.quietEnabled && (
@@ -340,7 +376,7 @@ export function RingSettings({
                 maxLength={5}
                 value={form.start}
                 onChangeText={(start) => setForm({ ...form, start })}
-                onEndEditing={() => save(form)}
+                onEndEditing={() => save(form, 'times')}
                 style={inputStyle('start')}
               />
               <Text style={[type.body, { color: palette.textSecondary }]}>to</Text>
@@ -350,10 +386,10 @@ export function RingSettings({
                 maxLength={5}
                 value={form.end}
                 onChangeText={(end) => setForm({ ...form, end })}
-                onEndEditing={() => save(form)}
+                onEndEditing={() => save(form, 'times')}
                 style={inputStyle('end')}
               />
-              <TextButton label="Save" onPress={() => save(form)} />
+              <TextButton label="Save" onPress={() => save(form, 'times')} />
             </View>
           )}
           {invalid !== undefined && (
@@ -365,7 +401,13 @@ export function RingSettings({
             <ActivityIndicator accessibilityLabel="Saving" color={palette.textSecondary} />
           )}
           {saveError !== undefined && (
-            <ErrorNotice error={saveError.error} onRetry={() => save(saveError.next)} />
+            <ErrorNotice
+              error={saveError.error}
+              onRetry={() =>
+                form !== undefined &&
+                save(applyFields(form, saveError.fields, saveError.next), [...saveError.fields])
+              }
+            />
           )}
         </>
       )}
