@@ -97,7 +97,7 @@ vi.mock('react-native-reanimated', () => ({
   withRepeat: () => 0,
   withTiming: () => 0,
 }));
-vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
+vi.mock('@/components/call/CallScreenFrame', () => ({ CallScreenFrame: 'CallScreenFrame' }));
 vi.mock('expo-haptics', () => ({
   notificationAsync: () => Promise.resolve(),
   impactAsync: () => Promise.resolve(),

@@ -27,7 +27,6 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { routeFailureText, routeLabel, type AudioOutput } from '@/call/audio-routes';
 import { callAgentLocation } from '@/agents/labels';
@@ -57,6 +56,7 @@ import { ApprovalCard } from '@/components/ApprovalCard';
 import { Avatar } from '@/components/Avatar';
 import { CallControl } from '@/components/CallControl';
 import { CallBackButton } from '@/components/call/CallBackButton';
+import { CallScreenFrame } from '@/components/call/CallScreenFrame';
 import { CallFeedback } from '@/components/call/CallFeedback';
 import { RingMeWhenDone } from '@/components/call/RingMeWhenDone';
 import { TranscriptToChat } from '@/components/call/TranscriptToChat';
@@ -769,7 +769,7 @@ export default function CallScreen() {
   }, [active]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <CallScreenFrame style={styles.container} horizontalPadding={space.xl}>
       <StatusBar style="light" />
       {active ? (
         <ActiveCall
@@ -797,12 +797,12 @@ export default function CallScreen() {
           protocol={agent?.id === agentId ? agent?.protocol : undefined}
         />
       )}
-    </SafeAreaView>
+    </CallScreenFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.background, paddingHorizontal: space.xl },
+  container: { flex: 1, backgroundColor: palette.background },
   topBar: {
     minHeight: 52,
     flexDirection: 'row',
