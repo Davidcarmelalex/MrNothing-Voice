@@ -6,6 +6,7 @@ import {
   AUDIO_UNREACHABLE_MESSAGE,
   type ConnectorEndpoint,
   callIdSchema,
+  DEMO_CALL_MAX_S,
   callFeedbackRequestSchema,
   type SendCallTranscriptResponse,
   createCallRequestSchema,
@@ -31,6 +32,7 @@ import type { FeedbackStore } from './feedback-store';
 import type { RefusalCounter } from './refusal-counter';
 
 import type { Admission, DailyLimits } from './daily-limits';
+import { demoLineAgent, isDemoAgent, type DemoLimits } from './demo-line';
 import {
   agentOwner,
   CallCreateError,
@@ -75,6 +77,8 @@ export interface CallRoutesOptions {
   allowTestLine?: boolean;
   /** Per-user daily allowance; unlimited when absent. */
   dailyLimits?: DailyLimits;
+  /** The built-in demo line (spec 5.4): calls to `DEMO_AGENT_ID` need no saved agent. */
+  demoLimits?: DemoLimits;
   /**
    * Where a `cord-connector` agent's computer stands right now (ADR-023). Checked before the
    * daily allowance, so a call to an offline computer is refused without being counted.
@@ -212,8 +216,15 @@ export function registerCallRoutes(app: FastifyInstance, options: CallRoutesOpti
     return undefined;
   };
 
+  /** Demo calls counted for a start, so a refusal after the count gives it back. */
+  const demoCounts = new WeakMap<FastifyReply, { userId: string; day: string }>();
+
   const start: CallStarter = async (request, reply, agentId, extras, onRefused) => {
     const created = await attempt(request, reply, agentId, extras);
+    const counted = demoCounts.get(reply);
+    if (created === undefined && counted !== undefined) {
+      options.demoLimits?.refund(counted.userId, counted.day);
+    }
     const refused = refusals.get(reply);
     if (created === undefined && refused !== undefined) {
       onRefused?.(refused);
@@ -248,7 +259,26 @@ export function registerCallRoutes(app: FastifyInstance, options: CallRoutesOpti
     }
     const erasures = registry.erasureCount(userId);
     let agent: SavedAgentCall | undefined;
-    if (agentId !== undefined) {
+    let demoDay: string | undefined;
+    if (isDemoAgent(agentId) && options.demoLimits !== undefined) {
+      const demo = options.demoLimits.admit(userId);
+      if (!demo.admitted) {
+        const body: ErrorResponse = {
+          error: {
+            code: 'demo_limit_reached',
+            message: "You've used today's demo calls. They reset at midnight UTC.",
+            request_id: request.id,
+            resets_at: demo.resetsAt.toISOString(),
+          },
+        };
+        refusals.set(reply, 'demo_limit_reached');
+        void reply.code(429).send(body);
+        return undefined;
+      }
+      demoDay = demo.day;
+      demoCounts.set(reply, { userId, day: demo.day });
+      agent = demoLineAgent(userId);
+    } else if (agentId !== undefined) {
       if (options.resolveAgent === undefined) {
         return refuse(
           reply,
@@ -375,6 +405,7 @@ export function registerCallRoutes(app: FastifyInstance, options: CallRoutesOpti
             refund: () => dailyLimits.refund(userId, admittedDay),
           }),
         ...(speech !== undefined && { speech }),
+        ...(demoDay !== undefined && { maxDurationS: DEMO_CALL_MAX_S }),
       });
       void reply.code(201);
       return created;

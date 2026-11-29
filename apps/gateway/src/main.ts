@@ -35,6 +35,7 @@ import { privateChatAccess } from './e2e/flag';
 import { PairingBook } from './connectors/pairing';
 import { connectorCallStatus } from './connectors/routes';
 import { agentFactoryFor } from './calls/agents';
+import { DemoLimits } from './calls/demo-line';
 import { DailyLimits, dailyUsageRowSchema, utcDay } from './calls/daily-limits';
 import { systemScheduler } from './calls/scheduler';
 import {
@@ -760,6 +761,7 @@ const app = buildApp({
     // Production calls always go to a saved agent; the test line is for development and staging.
     allowTestLine: env.CORD_ENV !== 'production',
     dailyLimits,
+    demoLimits: new DemoLimits(),
     refusals: new RefusalCounter(
       new JsonFileCollection(join(env.CORD_DATA_DIR, 'call-refusals.json'), refusalRowSchema),
     ),

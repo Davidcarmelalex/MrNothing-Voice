@@ -174,6 +174,11 @@ export function apiErrorCopy(
       });
     case 'daily_limit_reached':
       return withDetail({ message: dailyLimitMessage(error.resetsAt), retryable: false });
+    case 'demo_limit_reached':
+      return withDetail({
+        message: "You've used today's demo calls. Add your own agent to keep talking.",
+        retryable: false,
+      });
     case 'service_busy':
       return withDetail({ message: serviceBusyMessage(error.resetsAt), retryable: false });
     case 'pairing_invalid':
