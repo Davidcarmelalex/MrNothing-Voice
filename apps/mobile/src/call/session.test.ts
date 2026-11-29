@@ -51,6 +51,7 @@ vi.mock('@/observability/sentry', () => ({
   callBreadcrumb: () => undefined,
   reportInterruptionUnrecovered: () => undefined,
 }));
+vi.mock('@/observability/perf', () => ({ recordPerf: () => undefined }));
 vi.mock('@/platform/audio-route', () => ({
   audioRoutePlatform: {},
   callInterruptionPlatform: h.platform,

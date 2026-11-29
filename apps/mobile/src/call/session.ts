@@ -17,6 +17,7 @@ import {
 } from '@/platform/call-service';
 import { playCallFeedback } from '@/platform/haptics';
 import { microphonePermission } from '@/platform/microphone';
+import { recordPerf } from '@/observability/perf';
 
 import { createCallApi } from './api';
 import { AudioRoutes, type AudioRouteState } from './audio-routes';
@@ -59,6 +60,9 @@ export function callController(): CallController | undefined {
     background: callBackgroundService,
     timers: systemTimers,
     telemetry: (event) => {
+      if (event.event === 'media_connected' && event.t_ms !== undefined) {
+        recordPerf({ name: 'perf.call_connect_ms', ms: event.t_ms });
+      }
       callBreadcrumb(event);
       if (__DEV__) console.info('[call]', JSON.stringify(event));
     },
