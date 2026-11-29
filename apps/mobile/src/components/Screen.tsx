@@ -2,19 +2,22 @@ import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
+  Platform,
   RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOnCall } from '@/call/on-call';
 import { type, usePalette } from '@/theme/tokens';
 
 import { TwringLockup } from './Brand';
 import { IconButton } from './IconButton';
+import { callFramePadding } from './call/CallScreenFrame';
 import { OnCallChip } from './OnCallChip';
 
 interface Props {
@@ -55,8 +58,19 @@ export function Screen({
   const onCall = useOnCall();
   const chip = onCall.active ? <OnCallChip startedAt={onCall.connectedAt} /> : undefined;
   const branded = brand && title !== undefined;
+  // The native SafeAreaView sometimes reported no top inset on Android, putting Back under the
+  // clock (#248); the provider plus the status bar height never does.
+  const insets = useSafeAreaInsets();
+  const statusBarHeight = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0;
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: palette.background }]}>
+    <View
+      testID="screen"
+      style={[
+        styles.container,
+        { backgroundColor: palette.background },
+        callFramePadding(insets, 0, statusBarHeight),
+      ]}
+    >
       {branded ? (
         <View style={styles.brandHeader}>
           <Text
@@ -110,7 +124,7 @@ export function Screen({
         </ScrollView>
         {footer !== undefined && <View style={styles.footer}>{footer}</View>}
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
