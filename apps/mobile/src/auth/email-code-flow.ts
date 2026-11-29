@@ -1,3 +1,28 @@
+/** Shown only when the app has no sign-in at all (a broken build), never after a real send. */
+export const NOT_READY_COPY = 'Sign-in is not ready yet. Close the app and open it again.';
+
+/** What the flow needs from the sign-in controller: undefined means success, a string is the copy. */
+export interface EmailCodeSender {
+  sendEmailCode(email: string): Promise<string | undefined>;
+  verifyEmailCode(email: string, code: string): Promise<string | undefined>;
+}
+
+/**
+ * The flow's `send` and `verify`, backed by the sign-in controller. The controller answers
+ * undefined on success, so a missing controller must be told apart from that answer: only no
+ * controller at all is "not ready".
+ */
+export function emailCodeActions(controller: () => EmailCodeSender | undefined): {
+  send(email: string): Promise<string | undefined>;
+  verify(email: string, code: string): Promise<string | undefined>;
+} {
+  return {
+    send: (email) => controller()?.sendEmailCode(email) ?? Promise.resolve(NOT_READY_COPY),
+    verify: (email, code) =>
+      controller()?.verifyEmailCode(email, code) ?? Promise.resolve(NOT_READY_COPY),
+  };
+}
+
 /** How long "Send again" stays off after a code goes out. */
 export const RESEND_AFTER_MS = 60_000;
 
