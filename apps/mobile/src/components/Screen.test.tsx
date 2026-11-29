@@ -3,8 +3,8 @@ import { expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   insets: { top: 0, bottom: 0, left: 0, right: 0 },
-  os: 'android' as 'android' | 'ios',
-  statusBar: 24 as number | undefined,
+  os: 'android',
+  statusBar: 24,
 }));
 
 vi.mock('react-native', () => ({
