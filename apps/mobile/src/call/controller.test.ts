@@ -1473,16 +1473,38 @@ function m8(
     await settle();
   };
   const status = () => controller.getView().call.status;
-  return { controller, timers, log, transports, telemetry, joinCall, connectCall, status };
+  return { controller, timers, log, transports, creates, telemetry, joinCall, connectCall, status };
 }
 
 const count = (log: string[], entry: string) => log.filter((e) => e === entry).length;
+
+function heldPrompt() {
+  const prompt = deferred<void>();
+  const log: string[] = [];
+  const background: CallBackgroundService = {
+    setCallScreen: () => undefined,
+    prepare: () => {
+      log.push('prepare');
+      return prompt.promise;
+    },
+    start: () => {
+      log.push('start');
+      return Promise.resolve();
+    },
+    stop: () => {
+      log.push('stop');
+      return Promise.resolve();
+    },
+  };
+  return { prompt, log, background };
+}
 
 describe('background service end paths (milestone 8 verifier)', () => {
   it('asks mic first, then notifications, then creates the session', async () => {
     const ctx = m8();
     void ctx.controller.start();
     await settle();
+    // Task 11: create no longer waits for the notification prompt, so it follows prepare at once.
     expect(ctx.log).toEqual(['mic', 'prepare', 'create']);
   });
 
@@ -1494,34 +1516,99 @@ describe('background service end paths (milestone 8 verifier)', () => {
     expect(ctx.log).toEqual(['mic', 'stop']);
   });
 
-  it('hang-up while the notification prompt is open never creates a session or starts', async () => {
-    const prompt = deferred<void>();
-    const log: string[] = [];
+  it('creates the call while the notification prompt is still open', async () => {
+    const { background, prompt } = heldPrompt();
+    const ctx = m8({ background });
+    void ctx.controller.start();
+    await settle();
+    expect(ctx.log).toEqual(['mic', 'create']);
+    prompt.resolve();
+    await settle();
+  });
+
+  it('still waits for the prompt before connecting media', async () => {
+    const { background, prompt } = heldPrompt();
+    const ctx = m8({ background });
+    void ctx.controller.start();
+    await settle();
+    ctx.creates[0].resolve(SESSION);
+    await settle();
+    expect(ctx.transports).toHaveLength(0);
+    prompt.resolve();
+    await settle();
+    expect(ctx.transports).toHaveLength(1);
+  });
+
+  it('a prompt that throws does not fail the call', async () => {
+    const ctx = m8({
+      background: {
+        setCallScreen: () => undefined,
+        prepare: () => Promise.reject(new Error('activity gone')),
+        start: () => Promise.resolve(),
+        stop: () => Promise.resolve(),
+      },
+    });
+    await ctx.joinCall();
+    expect(ctx.transports).toHaveLength(1);
+    expect(ctx.status()).not.toBe('FAILED');
+  });
+
+  it('a prepare that throws synchronously does not fail the call', async () => {
     const ctx = m8({
       background: {
         setCallScreen: () => undefined,
         prepare: () => {
-          log.push('prepare');
-          return prompt.promise;
+          throw new Error('sync boom');
         },
-        start: () => {
-          log.push('start');
-          return Promise.resolve();
-        },
-        stop: () => {
-          log.push('stop');
-          return Promise.resolve();
-        },
+        start: () => Promise.resolve(),
+        stop: () => Promise.resolve(),
       },
     });
+    await ctx.joinCall();
+    expect(ctx.transports).toHaveLength(1);
+  });
+
+  it('hang-up while the prompt is open ends a created call and never connects media', async () => {
+    const { background, prompt } = heldPrompt();
+    const ctx = m8({ background });
     void ctx.controller.start();
+    await settle();
+    ctx.creates[0].resolve(SESSION);
     await settle();
     await ctx.controller.hangUp();
     prompt.resolve();
     await settle();
     expect(ctx.status()).toBe('ENDED');
-    expect(ctx.log).toEqual(['mic']); // no session was created
-    expect(log).toEqual(['prepare', 'stop']);
+    expect(ctx.transports).toHaveLength(0);
+    expect(count(ctx.log, `end:${CALL_ID}`)).toBe(1);
+  });
+
+  it('hang-up while create and the prompt are both pending ends the call once create lands', async () => {
+    const { background, prompt } = heldPrompt();
+    const ctx = m8({ background });
+    void ctx.controller.start();
+    await settle();
+    await ctx.controller.hangUp();
+    ctx.creates[0].resolve(SESSION);
+    await settle();
+    prompt.resolve();
+    await settle();
+    expect(ctx.transports).toHaveLength(0);
+    expect(count(ctx.log, `end:${CALL_ID}`)).toBe(1);
+  });
+
+  it('create failing while the prompt is open fails the call; a later answer changes nothing', async () => {
+    const { background, prompt } = heldPrompt();
+    const ctx = m8({ background });
+    void ctx.controller.start();
+    await settle();
+    ctx.creates[0].reject(new Error('network down'));
+    await settle();
+    expect(ctx.status()).toBe('FAILED');
+    prompt.resolve();
+    await settle();
+    expect(ctx.status()).toBe('FAILED');
+    expect(ctx.transports).toHaveLength(0);
   });
 
   it.each([

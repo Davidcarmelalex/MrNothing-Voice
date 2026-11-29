@@ -403,9 +403,9 @@ export class CallController {
       this.fail('MIC_PERMISSION_DENIED');
       return abandon();
     }
-    // Ask for the ongoing-call notification now, while the caller is looking; denial is fine.
-    await this.deps.background?.prepare();
-    if (!this.current(attempt)) return abandon();
+    // Ask for the ongoing-call notification now, while the caller is looking; denial is fine. The
+    // call is created meanwhile (the slow part); media waits for the answer further down.
+    const backgroundReady = this.askNotificationPermission();
 
     let session;
     const prepare = deadline(attempt.signal, this.timeouts.prepareMs, this.deps.timers);
@@ -439,6 +439,10 @@ export class CallController {
       void this.endOnServer(session.call_id);
       return;
     }
+    // Media waits for the prompt. A hang-up or failure during it already ended the server call
+    // through release() (callId is set), so nothing more to end here.
+    await backgroundReady;
+    if (!this.current(attempt)) return;
     this.dispatch({ type: 'SESSION_CREATED', callId: session.call_id });
     this.track('session_created');
     // Start the microphone|phoneCall foreground service now, while the app is still visible:
@@ -934,6 +938,15 @@ export class CallController {
       ]);
     })();
     return this.cleanup;
+  }
+
+  /** Resolves once the notification prompt is answered; never rejects (a failed prompt is a denial). */
+  private async askNotificationPermission(): Promise<void> {
+    try {
+      await this.deps.background?.prepare();
+    } catch {
+      this.track('background_prepare_failed');
+    }
   }
 
   private startBackground(): void {
