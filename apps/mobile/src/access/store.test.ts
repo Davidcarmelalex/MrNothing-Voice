@@ -286,4 +286,45 @@ describe('opening time', () => {
       vi.useRealTimers();
     }
   });
+
+  it('formats a bad date as nothing', () => {
+    expect(formatOpensAt('not-a-date')).toBe('');
+  });
+
+  it('never re-asks sooner than 30 seconds when the opening time is past', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-30T01:00:00.000Z'));
+      getAccess.mockResolvedValue({ member: false, full: true, opensAt });
+      await checkAccess(alice);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(getAccess).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(getAccess).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(getAccess).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries once after 60 seconds when a timed re-ask fails', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-29T23:59:00.000Z'));
+      getAccess.mockResolvedValueOnce({ member: false, full: true, opensAt });
+      await checkAccess(alice);
+      getAccess.mockRejectedValueOnce(new ApiError('network'));
+      getAccess.mockResolvedValue({ member: true });
+      await vi.advanceTimersByTimeAsync(62_000);
+      expect(getAccess).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(getAccess).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(getAccess).toHaveBeenCalledTimes(3);
+      expect(getAccessState()).toEqual({ status: 'member' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

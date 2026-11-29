@@ -45,10 +45,14 @@ export function clearOpenTimer(): void {
   opensTimer = undefined;
 }
 
+/** Never ask again sooner than this, even if the server keeps giving a past opening time. */
+const MIN_OPEN_WAIT_MS = 30_000;
+const RETRY_WAIT_MS = 60_000;
+
 function scheduleOpen(opensAt: string | undefined): void {
   clearOpenTimer();
   if (opensAt === undefined) return;
-  const wait = Math.max(0, Date.parse(opensAt) - Date.now()) + 2_000;
+  const wait = Math.max(Date.parse(opensAt) - Date.now() + 2_000, MIN_OPEN_WAIT_MS);
   if (!Number.isFinite(wait) || wait > MAX_OPEN_WAIT_MS) return;
   opensTimer = setTimeout(() => void recheckAccess(), wait);
 }
@@ -64,6 +68,7 @@ function setFull(email: string | undefined, opensAt: string | undefined): void {
 
 /** Local time of day, like "5:30 AM", for when new places open. */
 export function formatOpensAt(iso: string, locale?: string): string {
+  if (Number.isNaN(Date.parse(iso))) return '';
   return new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 }
 
@@ -165,7 +170,11 @@ export function recheckAccess(): Promise<void> {
       void rememberMember(userId);
       setState({ status: 'member' });
     } catch {
-      // Still full: the screen stays, and the next return to the app asks again.
+      // Still full: the screen stays, one retry is armed, and a return to the app asks again.
+      if (generation === requestGeneration && state.status === 'full') {
+        clearOpenTimer();
+        opensTimer = setTimeout(() => void recheckAccess(), RETRY_WAIT_MS);
+      }
     }
   })();
   const mine = recheck;

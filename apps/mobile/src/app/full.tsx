@@ -25,6 +25,7 @@ export default function FullScreen() {
   const failed = access.status === 'error';
   const email = access.status === 'full' ? access.email : undefined;
   const opensAt = access.status === 'full' ? access.opensAt : undefined;
+  const opensTime = opensAt !== undefined ? formatOpensAt(opensAt) : '';
   const accountEmail = email ?? (auth.status === 'signed_in' ? auth.email : undefined);
 
   async function checkAgain() {
@@ -67,7 +68,7 @@ export default function FullScreen() {
           {failed
             ? "Couldn't check your access. Check your connection and try again."
             : `We let a set number of new people in each day so every call stays fast. New places open ${
-                opensAt !== undefined ? `at ${formatOpensAt(opensAt)} your time` : 'tomorrow'
+                opensTime !== '' ? `at ${opensTime} your time` : 'tomorrow'
               }, and Twring checks for you when you come back.`}
         </Text>
         {accountEmail !== undefined && (
