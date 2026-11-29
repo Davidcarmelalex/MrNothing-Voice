@@ -13,8 +13,72 @@ export interface FakeAgentOptions {
   /** How long the pretend tool call takes. */
   toolMs?: number;
   sleep?: Sleep;
-  /** The public demo line: no phrases that make Twring look broken. */
+  /** Wall clock in ms (the demo line compares it with when the caller started talking). */
+  now?: () => number;
+  /** The public demo line: speaks the Twring demo script instead of the test phrases. */
   publicDemo?: boolean;
+}
+
+/** What the public demo line says, in order (owner-approved script, 2026-11-30). */
+export const DEMO_LINE = {
+  greeting:
+    "Hi, this is the Twring demo. You're on a live call, not a voice note. Talk to me any time, even while I'm speaking.",
+  explain:
+    'Twring gives your own AI agent a voice. Your agent keeps its brain, memory and tools; Twring just handles the call.',
+  interrupted: 'See, I stopped as soon as you spoke.',
+  close: "When you're ready, connect your own agent and call it just like this.",
+} as const;
+
+const DEMO_STEPS = [DEMO_LINE.greeting, DEMO_LINE.explain, DEMO_LINE.close] as const;
+
+/**
+ * A conservative speaking time per word (Haley speaks faster). The adapter's text streams out long
+ * before the caller hears it, so "talked over" is judged against this estimate of when the line
+ * finished playing: a caller who started before most of it could have played interrupted it.
+ */
+export const DEMO_MS_PER_WORD = 330;
+const TALKED_OVER_SHARE = 0.6;
+
+/**
+ * The public demo line's script, one per call: greeting, what Twring is, then the close (repeated
+ * after that). The first time the caller talks over a line, the next reply first says it stopped.
+ */
+interface DemoLineReply {
+  text: string;
+  words: number;
+  /** It starts with the "I stopped" line. */
+  stopped: boolean;
+}
+
+export class DemoLineScript {
+  private step = 0;
+  private saidStopped = false;
+  private last: { endsBy: number } | undefined;
+
+  /** Whether a turn the caller started at `startedAt` (ms) cut into the previous line. */
+  talkedOver(startedAt: number): boolean {
+    if (this.last === undefined || Number.isNaN(startedAt)) return false;
+    return startedAt < this.last.endsBy;
+  }
+
+  /** The line the next reply speaks; nothing is used up until `spoke` confirms it started. */
+  next(talkedOver: boolean): DemoLineReply {
+    const line = DEMO_STEPS[Math.min(this.step, DEMO_STEPS.length - 1)]!;
+    const stopped = talkedOver && !this.saidStopped;
+    const text = stopped ? `${DEMO_LINE.interrupted} ${line}` : line;
+    return { text, words: text.split(/\s+/).length, stopped };
+  }
+
+  /** The reply began streaming: its line counts as said. */
+  spoke(reply: DemoLineReply): void {
+    this.step += 1;
+    if (reply.stopped) this.saidStopped = true;
+  }
+
+  /** The line's text has all streamed out at `at` (ms); its audio is still playing. */
+  finished(line: DemoLineReply, at: number): void {
+    this.last = { endsBy: at + line.words * DEMO_MS_PER_WORD * TALKED_OVER_SHARE };
+  }
 }
 
 /** A scripted reply: optional pretend tool work, then text. */
@@ -48,15 +112,21 @@ const CAPABILITIES: AdapterCapabilities = {
  * - "format" / "markdown": markdown in the reply (speech must not read the syntax);
  * - "simulate a failure": an agent error part-way through;
  * - "simulate silence": no answer at all (Twring's timeout path).
+ *
+ * With `publicDemo` (the built-in demo line) it speaks the Twring demo script instead, with no
+ * tools and none of the phrases above; the test ring still gets its short line.
  */
 export class FakeAgentAdapter implements TwringAgentAdapter {
   readonly name = 'fake';
   readonly capabilities = CAPABILITIES;
   private readonly sleep: Sleep;
   private turns = 0;
+  private readonly now: () => number;
+  private readonly demo = new DemoLineScript();
 
   constructor(private readonly options: FakeAgentOptions = {}) {
     this.sleep = options.sleep ?? systemSleep;
+    this.now = options.now ?? Date.now;
   }
 
   connect(): Promise<void> {
@@ -65,9 +135,35 @@ export class FakeAgentAdapter implements TwringAgentAdapter {
 
   async *sendTurn(turn: UserTurn, signal: AbortSignal): AsyncIterable<AgentEvent> {
     this.turns += 1;
-    const script = fakeReply(turn.text, this.turns, {
-      publicDemo: this.options.publicDemo === true,
-    });
+    const demo =
+      this.options.publicDemo === true && turn.text.trim().toLowerCase() !== TEST_RING_TURN;
+    if (!demo) {
+      yield* this.stream(turn, signal, fakeReply(turn.text, this.turns));
+      return;
+    }
+    const talkedOver = this.demo.talkedOver(Date.parse(turn.startedAt));
+    const line = this.demo.next(talkedOver);
+    let spoke = false;
+    try {
+      for await (const event of this.stream(turn, signal, { text: line.text })) {
+        if (!spoke && event.type === 'text.delta') {
+          spoke = true;
+          this.demo.spoke(line);
+        }
+        yield event;
+      }
+    } finally {
+      // Also when the caller cuts the stream off: the next turn then counts as talking over it.
+      // A turn cut off before any words were sent said nothing, so the line is still to come.
+      if (spoke) this.demo.finished(line, this.now());
+    }
+  }
+
+  private async *stream(
+    turn: UserTurn,
+    signal: AbortSignal,
+    script: Script,
+  ): AsyncGenerator<AgentEvent> {
     let n = 0;
     const next = () => {
       n += 1;
