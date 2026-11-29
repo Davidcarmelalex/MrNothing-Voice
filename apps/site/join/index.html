@@ -54,7 +54,7 @@
     <p class="form-note err" id="err" role="alert" hidden></p>
 
     <section id="full" hidden>
-      <p class="lead">Twring is full for today. New places open at <b id="opens">tomorrow</b> your time.</p>
+      <p class="lead">Twring is full for today. New places open <span id="opensWhen">at </span><b id="opens">tomorrow</b><span id="opensTail"> your time</span>.</p>
     </section>
 
     <section id="email" hidden>
@@ -119,7 +119,16 @@
   var email = '';
   function $(id) { return document.getElementById(id); }
   function setText(id, text) { $(id).textContent = text; }
-  function showError(text) { var e = $('err'); e.textContent = text; e.hidden = false; }
+  function showError(text) {
+    var e = $('err');
+    e.textContent = '';
+    e.hidden = false;
+    requestAnimationFrame(function () { e.textContent = text; });
+  }
+  function isNetwork(error) {
+    return !!error && (error.status === 0 || error.name === 'AuthRetryableFetchError');
+  }
+  var NET = "We couldn't reach Twring. Check your connection and try again.";
   function clearError() { var e = $('err'); e.textContent = ''; e.hidden = true; }
   function show(name) {
     STATES.forEach(function (s) { $(s).hidden = s !== name; });
@@ -132,7 +141,12 @@
   function localTime(iso) {
     return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   }
-  function opensAt(iso) { setText('opens', iso ? localTime(iso) : 'tomorrow'); }
+  function opensAt(iso) {
+    var ok = iso && !isNaN(new Date(iso).getTime());
+    $('opensWhen').textContent = ok ? 'at ' : '';
+    setText('opens', ok ? localTime(iso) : 'tomorrow');
+    $('opensTail').hidden = !ok;
+  }
   function startResendTimer() {
     var left = 60, b = $('resend');
     clearInterval(resendTimer);
@@ -156,6 +170,7 @@
   }
   function fail(error) {
     var code = (error && error.code) || '';
+    if (isNetwork(error)) return showError(NET);
     if (code === 'otp_expired') return showError('This code has expired. Send a new one.');
     if (code === 'over_email_send_rate_limit' || (error && error.status === 429)) return showError('Too many tries. Wait a minute and try again.');
     if (code === 'validation_failed' || code === 'email_address_invalid') return showError('Enter a valid email address.');
@@ -163,22 +178,25 @@
   }
   async function sendCode(address, btn, next) {
     if (pending) return;
+    var sent = false, b = $('resend');
     busy(true, btn); clearError();
     try {
       var res = await client.auth.signInWithOtp({ email: address, options: { shouldCreateUser: true } });
       if (res.error) {
         var c = res.error.code || '';
+        if (isNetwork(res.error)) return showError(NET);
         if (c === 'validation_failed' || c === 'email_address_invalid') return showError('Enter a valid email address.');
         if (c === 'over_email_send_rate_limit' || res.error.status === 429) return showError('Too many tries. Wait a minute and try again.');
         return showError("We couldn't send the code. Check the address and try again.");
       }
       email = address;
+      sent = true;
       setText('sentTo', address);
       if (next) { show('code'); $('codeInput').value = ''; }
       startResendTimer();
     } catch (e) {
-      showError("Couldn't reach Twring. Check your connection and try again.");
-    } finally { busy(false, btn); }
+      showError(NET);
+    } finally { busy(false, btn); if (sent && !next) b.disabled = true; }
   }
   async function join(code) {
     if (pending) return;
@@ -198,7 +216,7 @@
         try { await client.auth.signOut({ scope: 'local' }); } catch (e) { /* nothing is stored */ }
       }
     } catch (e) {
-      showError("Couldn't reach Twring. Check your connection and try again.");
+      showError(NET);
     } finally { busy(false, 'joinBtn'); }
   }
   if (!window.supabase || TWRING.supabaseUrl.indexOf('__') === 0) {
