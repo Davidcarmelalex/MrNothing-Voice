@@ -133,3 +133,15 @@ it('does not throw when storage fails', async () => {
   await flush();
   expect(() => warmCall()).not.toThrow();
 });
+
+it('warms on the first press after a cold start, once the stored value has loaded', async () => {
+  env.store.getItemAsync.mockResolvedValue(
+    JSON.stringify({ server: 'https://a.example', url: 'wss://stored.example' }),
+  );
+  await loadWarmup();
+  await flush();
+  const { warmCall } = await import('./warmup');
+  warmCall();
+  expect(env.store.getItemAsync).toHaveBeenCalledTimes(1);
+  expect(env.prepare).toHaveBeenCalledWith('wss://stored.example');
+});

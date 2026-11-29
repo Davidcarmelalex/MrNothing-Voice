@@ -98,3 +98,6 @@ export const warmCall = createCallWarmup({
   prepare: prepareLiveKit,
   now: () => Date.now(),
 });
+
+// Load the remembered URL as soon as the app loads it, so the first press on Call can warm it.
+ensureLoaded();
