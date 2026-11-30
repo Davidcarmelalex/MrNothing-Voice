@@ -1,6 +1,5 @@
 import { useAuth } from '@/auth';
 import { Screen } from '@/components/Screen';
-import { mobileEnv } from '@/config/env';
 import { demoExhausted, demoOff, useDemoLine } from '@/demo/demo-line';
 import { usePrivateAvailability } from '@/e2e/use-private-availability';
 import { accountToDeleteLabel } from '@/privacy/account-deletion';
@@ -31,7 +30,7 @@ export default function SettingsScreen() {
   const { usage, voiceAccounts } = useSettingsData();
   const selfhosted = server.kind === 'selfhost';
   const signedIn = auth.status === 'signed_in';
-  const devBuild = __DEV__ || (mobileEnv.ok && mobileEnv.env.CORD_ENV === 'development');
+  const devBuild = __DEV__;
 
   const state: SettingsState = {
     signedIn,

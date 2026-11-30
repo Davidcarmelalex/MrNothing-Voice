@@ -23,14 +23,17 @@ export function useSettingsData(): { usage: Usage; voiceAccounts: boolean } {
     // Without a configured server, the section simply stays hidden.
     if (api === undefined) return;
     const controller = new AbortController();
+    const started = demoLine.generation;
     api.usage(controller.signal).then(
-      (result) => setUsage({ state: 'loaded', usage: result }),
+      (result) => {
+        setUsage({ state: 'loaded', usage: result });
+        // The same answer feeds the demo row: one fetch per visit.
+        if (!controller.signal.aborted) demoLine.apply(result, started);
+      },
       () => {
         if (!controller.signal.aborted) setUsage({ state: 'unavailable' });
       },
     );
-    // The demo line's state feeds the Help group's demo row.
-    void demoLine.load(api, controller.signal);
     void languageStore.load(true);
     api.listSpeechKeys(controller.signal).then(
       () => setVoiceAccounts(true),

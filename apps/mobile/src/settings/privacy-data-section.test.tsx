@@ -161,6 +161,18 @@ describe('Privacy and data', () => {
     expect(mocks.forget).not.toHaveBeenCalled();
   });
 
+  it('a failed leave after Delete my data is caught and the summary still shows', async () => {
+    mocks.leaveServer.mockRejectedValue(new Error('x'));
+    row('Delete my data', selfhostGroup, true)?.props.onPress?.();
+    sheet('Delete my data?', selfhostGroup, true)?.props.onConfirm?.();
+    await flush();
+    expect(mocks.leaveServer).toHaveBeenCalledTimes(1);
+    const texts = elements(render(selfhostGroup, true)).flatMap((e) =>
+      Children.toArray(e.props.children),
+    );
+    expect(texts).toContain('Deleted.');
+  });
+
   it('a failed Delete my data stays on the server and shows its error', async () => {
     mocks.deleteMyData.mockRejectedValue(new Error('offline'));
     row('Delete my data', selfhostGroup, true)?.props.onPress?.();

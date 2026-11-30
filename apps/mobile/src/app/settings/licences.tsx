@@ -1,4 +1,4 @@
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { goBack } from '@/components/Screen';
@@ -21,15 +21,28 @@ export default function LicencesScreen() {
   return (
     <SafeAreaView
       edges={['bottom', 'left', 'right']}
-      style={[styles.container, { backgroundColor: palette.background, paddingTop: insets.top }]}
+      style={[
+        styles.container,
+        {
+          backgroundColor: palette.background,
+          paddingTop: Math.max(
+            insets.top,
+            Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0,
+          ),
+        },
+      ]}
     >
       <View style={styles.header}>
         <IconButton icon="back" accessibilityLabel="Back" onPress={goBack} />
-        <Text accessibilityRole="header" style={[type.screenTitle, { color: palette.textPrimary }]}>
+        <Text
+          accessibilityRole="header"
+          style={[type.screenTitle, styles.title, { color: palette.textPrimary }]}
+        >
           Open-source licences
         </Text>
       </View>
       <FlatList
+        accessibilityRole="list"
         data={LICENCES}
         keyExtractor={(item) => `${item.name}@${item.version}`}
         showsVerticalScrollIndicator={false}
@@ -63,9 +76,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
+    paddingHorizontal: 18,
+    paddingTop: 4,
+    paddingBottom: 12,
   },
+  title: { flex: 1 },
   content: { paddingHorizontal: space.lg, paddingBottom: space.xl },
   intro: { paddingBottom: space.md },
   row: {

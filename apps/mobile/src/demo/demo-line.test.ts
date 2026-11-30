@@ -15,6 +15,19 @@ const usage = (demo?: MeUsageResponse['demo']): MeUsageResponse => ({
 const RESET = '2026-12-01T00:00:00.000Z';
 
 describe('demo line store', () => {
+  it('apply takes a fetched usage once, and drops it when a change happened since', () => {
+    const store = createDemoLine();
+    const started = store.generation;
+    store.markUnavailable();
+    store.apply(
+      usage({ enabled: true, calls_used: 0, calls_allowed: 2, resets_at: RESET }),
+      started,
+    );
+    expect(demoOff(store.state)).toBe(true);
+    store.apply(usage({ enabled: true, calls_used: 1, calls_allowed: 2, resets_at: RESET }));
+    expect(store.state).toMatchObject({ enabled: true, callsUsed: 1 });
+  });
+
   it('starts unknown, which counts as available', () => {
     const store = createDemoLine();
     expect(store.state).toBe('unknown');

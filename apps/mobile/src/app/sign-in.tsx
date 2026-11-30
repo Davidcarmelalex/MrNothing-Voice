@@ -36,7 +36,7 @@ export default function SignInScreen() {
   // The page not opening is rare; the notice below the sign-in text says what to do.
   async function openTerms() {
     const failed = await openLegal(TERMS_URL);
-    setError(failed);
+    if (failed !== undefined) setError(failed);
   }
 
   const links = (

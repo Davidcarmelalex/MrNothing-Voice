@@ -47,6 +47,8 @@ function licenceFromFile(dir) {
   return undefined;
 }
 
+const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
 export function collect(appDir = root) {
   const app = readJson(join(appDir, 'package.json'));
   const found = new Map();
@@ -64,7 +66,9 @@ export function collect(appDir = root) {
       version: pkg.version,
       license: licenceOf(pkg) ?? licenceFromFile(dir),
     });
-    for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies })) {
+    // Optional packages are native builds for one platform: which are installed depends on the
+    // machine, so leaving them out keeps the list the same everywhere.
+    for (const dep of Object.keys({ ...pkg.dependencies })) {
       queue.push([dep, dir]);
     }
   }
@@ -72,7 +76,7 @@ export function collect(appDir = root) {
     [...found.values()]
       // Our own workspace packages are not third-party software.
       .filter((entry) => !entry.name.startsWith('@twring/'))
-      .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
+      .sort((a, b) => compare(a.name, b.name) || compare(a.version, b.version))
   );
 }
 

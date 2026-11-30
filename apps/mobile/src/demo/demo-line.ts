@@ -106,21 +106,30 @@ export function createDemoLine(deps: DemoLineDeps = systemDeps) {
       const started = generation;
       try {
         const usage = await api.usage(signal);
-        if (signal?.aborted || started !== generation) return;
-        const next: DemoLineState =
-          usage.demo === undefined
-            ? { enabled: true }
-            : {
-                enabled: usage.demo.enabled,
-                callsUsed: usage.demo.calls_used,
-                callsAllowed: usage.demo.calls_allowed,
-                resetsAt: new Date(usage.demo.resets_at),
-              };
-        set(next);
-        remember?.(next.enabled);
+        if (signal?.aborted) return;
+        this.apply(usage, started);
       } catch {
         // Offline or refused: the row stays as it was.
       }
+    },
+    /** The change counter: read it before fetching usage, pass it to `apply` with the result. */
+    get generation(): number {
+      return generation;
+    },
+    /** Takes an already fetched usage; dropped when a newer change happened since `started`. */
+    apply(usage: MeUsageResponse, started: number = generation): void {
+      if (started !== generation) return;
+      const next: DemoLineState =
+        usage.demo === undefined
+          ? { enabled: true }
+          : {
+              enabled: usage.demo.enabled,
+              callsUsed: usage.demo.calls_used,
+              callsAllowed: usage.demo.calls_allowed,
+              resetsAt: new Date(usage.demo.resets_at),
+            };
+      set(next);
+      remember?.(next.enabled);
     },
     /** A call was refused with `demo_unavailable`. */
     markUnavailable(): void {

@@ -23,13 +23,15 @@ export function DeveloperSection({ group }: { group: SettingsGroupSpec }) {
         layout="stacked"
         onPress={() => startCall()}
       />
-      <SettingsRow
-        label="Component gallery"
-        value="Preview shared components"
-        layout="stacked"
-        onPress={() => router.push('/dev-components')}
-        divider={false}
-      />
+      {__DEV__ && (
+        <SettingsRow
+          label="Component gallery"
+          value="Preview shared components"
+          layout="stacked"
+          onPress={() => router.push('/dev-components')}
+          divider={false}
+        />
+      )}
     </SettingsGroup>
   );
 }
