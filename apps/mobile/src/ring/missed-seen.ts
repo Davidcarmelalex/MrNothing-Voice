@@ -51,14 +51,18 @@ export function loadMissedSeen(): Promise<MissedSeen> {
 }
 
 /** The latest history, from whichever screen loaded it. */
-export function setMissedEntries(entries: readonly HistoryEntry[]): void {
+export function setMissedEntries(entries: readonly HistoryEntry[], from = generation): void {
+  // `from` is the generation the caller loaded under: a sign-out since then drops the old list.
+  if (from !== generation) return;
   publish({ entries });
 }
 
 /** Opening one agent sees only that agent's missed calls (spec 5.6). */
 export async function markAgentMissedSeen(agentId: string, now = new Date()): Promise<void> {
   // Never write before the stored record is read: it would replace the older marks.
+  const mine = generation;
   await loadMissedSeen();
+  if (mine !== generation) return;
   const seen = seeAgent(snapshot.seen, agentId, now.getTime(), snapshot.entries);
   publish({ seen });
   save(seen);
@@ -66,7 +70,9 @@ export async function markAgentMissedSeen(agentId: string, now = new Date()): Pr
 
 /** Recents is in front: every missed call so far is seen, and their notifications go. */
 export async function markMissedSeen(now = new Date()): Promise<void> {
+  const mine = generation;
   await loadMissedSeen();
+  if (mine !== generation) return;
   ringPlatform.clearMissedCalls();
   const seen = seeAll(snapshot.seen, now.getTime(), snapshot.entries);
   publish({ seen });
@@ -82,6 +88,11 @@ export async function forgetMissedSeen(): Promise<void> {
     secureStore.deleteItemAsync(SEEN_KEY).catch(() => undefined),
     secureStore.deleteItemAsync(LEGACY_KEY).catch(() => undefined),
   ]);
+}
+
+/** The current sign-out generation, for a caller that loads something before `setMissedEntries`. */
+export function missedGeneration(): number {
+  return generation;
 }
 
 /** Test only. */

@@ -150,4 +150,14 @@ describe('seen accounts', () => {
     await onboardingWritesSettled();
     expect(await loadOnboardingSeen('user-a')).toBe(true);
   });
+
+  it('does not write when the stored list could not be read, so other accounts stay', async () => {
+    store.items.set('twring.onboarding_seen', JSON.stringify(['user-z']));
+    store.getItemAsync.mockRejectedValueOnce(new Error('keystore'));
+    rememberOnboardingSeen('user-a');
+    await onboardingWritesSettled();
+    expect(store.setItemAsync).not.toHaveBeenCalled();
+    expect(JSON.parse(store.items.get('twring.onboarding_seen') ?? '[]')).toEqual(['user-z']);
+    expect(await loadOnboardingSeen('user-a')).toBe(true);
+  });
 });

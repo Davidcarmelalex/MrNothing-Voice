@@ -25,8 +25,10 @@ import {
   forgetMissedSeen,
   loadMissedSeen,
   markAgentMissedSeen,
+  missedGeneration,
   missedSnapshot,
   resetMissedSeenForTests,
+  setMissedEntries,
 } from './missed-seen';
 
 beforeEach(() => {
@@ -63,5 +65,26 @@ describe('missed seen storage', () => {
     await pending;
     expect(missedSnapshot().seen).toEqual({ agents: {} });
     expect(store.size).toBe(0);
+  });
+
+  it('a mark that was waiting for the load does nothing after sign-out', async () => {
+    store.set('twring.missed_seen', JSON.stringify({ all: 500, agents: {} }));
+    let open!: () => void;
+    gate = new Promise<void>((resolve) => (open = resolve));
+    const marking = markAgentMissedSeen('agt_a', new Date(900));
+    await forgetMissedSeen();
+    open();
+    await marking;
+    expect(missedSnapshot().seen).toEqual({ agents: {} });
+    expect(store.has('twring.missed_seen')).toBe(false);
+  });
+
+  it('a history list loaded before sign-out is dropped', async () => {
+    const from = missedGeneration();
+    await forgetMissedSeen();
+    setMissedEntries([{ call_id: 'x' } as never], from);
+    expect(missedSnapshot().entries).toEqual([]);
+    setMissedEntries([{ call_id: 'y' } as never], missedGeneration());
+    expect(missedSnapshot().entries).toHaveLength(1);
   });
 });

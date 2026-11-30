@@ -76,7 +76,14 @@ export function rememberOnboardingSeen(userId: string): void {
   seen = true;
   seenAccounts.add(userId);
   writes = writes.then(async () => {
-    const stored = await secureStore.getItemAsync(SEEN_KEY).catch(() => null);
+    // A failed read is not an empty list: writing then would drop the other accounts' entries.
+    // This process still counts the account as done.
+    let stored: string | null;
+    try {
+      stored = await secureStore.getItemAsync(SEEN_KEY);
+    } catch {
+      return;
+    }
     const next = withSeenAccount(parseSeenAccounts(stored), userId);
     await secureStore.setItemAsync(SEEN_KEY, JSON.stringify(next)).catch(() => undefined);
   });

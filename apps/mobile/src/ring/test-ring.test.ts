@@ -48,6 +48,20 @@ describe('test ring', () => {
     expect(signal.aborted).toBe(false);
   });
 
+  it('ignores a send that answers after release and attach', async () => {
+    const t = timers();
+    let resolve!: (value: unknown) => void;
+    const send = vi.fn(() => new Promise((r) => (resolve = r)));
+    const ring = createTestRing({ send, setTimer: t.setTimer });
+    const first = ring.start();
+    ring.release();
+    ring.attach();
+    resolve({});
+    await first;
+    expect(ring.state()).toEqual({ kind: 'idle' });
+    expect(t.pending).toHaveLength(0);
+  });
+
   it('does nothing while released', async () => {
     const t = timers();
     const send = vi.fn(() => Promise.resolve({}));

@@ -51,6 +51,8 @@ export function createTestRing(deps: {
 }) {
   let state: TestRingState = { kind: 'idle' };
   let released = false;
+  // Bumped on release and attach: a send from an earlier life of the screen cannot answer for this one.
+  let generation = 0;
   let clearHint: (() => void) | undefined;
   let controller = new AbortController();
   const listeners = new Set<() => void>();
@@ -71,26 +73,30 @@ export function createTestRing(deps: {
       clearHint?.();
       clearHint = undefined;
       set({ kind: 'sending' });
+      const mine = generation;
       try {
         await deps.send(controller.signal);
-        if (released) return;
+        if (released || mine !== generation) return;
         set({ kind: 'sent', hint: false });
         clearHint = deps.setTimer(() => {
-          if (!released) set({ kind: 'sent', hint: true });
+          if (!released && mine === generation) set({ kind: 'sent', hint: true });
         }, TEST_RING_HINT_AFTER_MS);
       } catch (error) {
-        if (!released) set({ kind: 'failed', copy: testRingErrorCopy(error) });
+        if (!released && mine === generation)
+          set({ kind: 'failed', copy: testRingErrorCopy(error) });
       }
     },
     /** The screen is back (a remount): live again, with a fresh signal. */
     attach: () => {
       if (!released) return;
       released = false;
+      generation += 1;
       controller = new AbortController();
     },
     /** The screen went: no timer or late answer outlives it. Listeners unsubscribe themselves. */
     release: () => {
       released = true;
+      generation += 1;
       clearHint?.();
       clearHint = undefined;
       controller.abort();
