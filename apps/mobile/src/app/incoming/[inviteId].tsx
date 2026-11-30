@@ -3,6 +3,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   AppState,
   BackHandler,
@@ -24,12 +25,16 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { isAiApp } from '@/agents/ai-app';
+import { agentCache } from '@/agents/agent-cache';
 import { twringApi } from '@/api';
+import type { MicrophonePermission } from '@/call/transport';
 import { startCall } from '@/call/start';
 import { Avatar } from '@/components/Avatar';
 import { CallScreenFrame } from '@/components/call/CallScreenFrame';
 import { GhostButton } from '@/components/GhostButton';
 import { Icon } from '@/components/Icon';
+import { NoticeLine } from '@/components/NoticeLine';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Sheet } from '@/components/Sheet';
 import { Waveform } from '@/components/Waveform';
@@ -47,11 +52,14 @@ import {
   secondsLeft,
   type IncomingInvite,
 } from '@/ring/invite-state';
+import { answerLabel, endedAnnouncement, micOffLine, REPLY_DECLINES } from '@/ring/incoming-copy';
 import { DECLINE_NOTE_MAX, parsePush } from '@/ring/protocol';
 import { answerDeviceId, markRingHandled, setShowingInvite } from '@/ring/service';
 import { chatAnswerRoute } from '@/ring/answer-route';
 import { font } from '@/theme/fonts';
 import { callPalette as palette, radius, space, type, glow } from '@/theme/tokens';
+
+const savedAgents = agentCache();
 
 /** How long "Missed call" / "Answered on another device" stays before the screen closes. */
 const ENDED_LINGER_MS = 2500;
@@ -178,6 +186,33 @@ export default function IncomingCallScreen() {
       );
     return () => controller.abort();
   }, [invite.agentId]);
+  const [aiApp, setAiApp] = useState(false);
+  useEffect(() => {
+    if (!invite.agentId) return;
+    let mounted = true;
+    void savedAgents.load().then(
+      (agents) => {
+        if (mounted) setAiApp(isAiApp(agents?.find((item) => item.id === invite.agentId)));
+      },
+      () => undefined,
+    );
+    return () => {
+      mounted = false;
+    };
+  }, [invite.agentId]);
+  const [permission, setPermission] = useState<MicrophonePermission>('undetermined');
+  useEffect(() => {
+    let mounted = true;
+    void microphonePermission.status().then(
+      (status) => {
+        if (mounted) setPermission(status);
+      },
+      () => undefined,
+    );
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const [state, dispatch] = useReducer(reduceIncoming, INITIAL_INCOMING);
   const [now, setNow] = useState(() => Date.now());
   const [replyOpen, setReplyOpen] = useState(false);
@@ -274,6 +309,11 @@ export default function IncomingCallScreen() {
     ringPlatform.clearRing(inviteId);
     markRingHandled(inviteId);
   }, [ended, inviteId]);
+  const endedWhy = state.phase === 'ended' ? state.why : undefined;
+  useEffect(() => {
+    if (endedWhy !== undefined)
+      AccessibilityInfo.announceForAccessibility(endedAnnouncement(endedWhy));
+  }, [endedWhy]);
   // Leaves only while this screen is in front: going back with the call screen on top would close
   // the call screen instead and leave this one stuck.
   useFocusEffect(
@@ -304,6 +344,9 @@ export default function IncomingCallScreen() {
     // Ask for the microphone before the server starts the call, so the agent never talks to a
     // call nobody can join. A denial still goes ahead: the call screen explains how to fix it.
     // An AI app's ring opens its chat instead, where the reply can be a voice note.
+    if (permission === 'denied' || permission === 'undetermined') {
+      await microphonePermission.prompt?.();
+    }
     await microphonePermission.request();
     try {
       const answer = await api.answerInvite(inviteId, { deviceId: await answerDeviceId() });
@@ -355,6 +398,7 @@ export default function IncomingCallScreen() {
   const noteCheck = checkNote(reply);
   const ringing = state.phase === 'ringing';
   const canReply = state.phase !== 'ended';
+  const micOff = micOffLine(permission);
 
   return (
     <CallScreenFrame style={styles.container} horizontalPadding={space.xl}>
@@ -402,6 +446,7 @@ export default function IncomingCallScreen() {
           </Text>
         )}
         {state.phase === 'answering' && <Text style={styles.connecting}>Connecting…</Text>}
+        {micOff !== undefined && !aiApp && <NoticeLine text={micOff} tone="warning" />}
       </View>
 
       <View style={styles.bottom} accessibilityLiveRegion="polite">
@@ -434,7 +479,7 @@ export default function IncomingCallScreen() {
                 { opacity: busy ? 0.5 : pressed ? 0.8 : 1 },
               ]}
             >
-              <Text style={styles.replyLinkText}>Reply to your agent</Text>
+              <Text style={styles.replyLinkText}>Reply instead</Text>
             </Pressable>
           </View>
         )}
@@ -460,8 +505,8 @@ export default function IncomingCallScreen() {
               onPress={() => void decline()}
             />
             <RoundAction
-              label={state.phase === 'answering' ? 'Connecting…' : 'Answer'}
-              accessibilityLabel={`Answer call from ${invite.agentName}`}
+              label={answerLabel({ aiApp, answering: state.phase === 'answering' })}
+              accessibilityLabel={`${answerLabel({ aiApp, answering: false })}: ${invite.agentName}`}
               glyph="answer"
               disabled={!actionable || busy}
               connecting={state.phase === 'answering'}
@@ -477,6 +522,7 @@ export default function IncomingCallScreen() {
         onClose={() => setReplyOpen(false)}
       >
         <KeyboardAvoidingView behavior="padding" style={styles.replyBox}>
+          <Text style={[type.caption, { color: palette.textSecondary }]}>{REPLY_DECLINES}</Text>
           <View style={styles.chips}>
             {QUICK_REPLIES.map((quick) => (
               <Pressable

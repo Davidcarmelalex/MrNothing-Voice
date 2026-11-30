@@ -57,6 +57,7 @@ import {
   useCallView,
 } from '@/call/session';
 import { INTERRUPTION_NOTICE } from '@/call/call-interruption';
+import { callTitle, lostCall, RECONNECTING_DETAIL } from '@/call/live-copy';
 import { finishedActions, finishedCallExit, type FinishedAction } from '@/call/finished-actions';
 import { activeWave, hearingLabel, ringKey } from '@/call/portrait';
 import { callLook, waveIntensity } from '@/call/wave';
@@ -72,6 +73,7 @@ import { ConnectionPill } from '@/components/ConnectionPill';
 import { playCallFeedback } from '@/platform/haptics';
 import { GhostButton } from '@/components/GhostButton';
 import { Icon, type IconName } from '@/components/Icon';
+import { NoticeLine } from '@/components/NoticeLine';
 import { OfflineHelp } from '@/components/OfflineHelp';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Sheet } from '@/components/Sheet';
@@ -100,7 +102,7 @@ function useNow(enabled: boolean, ms = 1000): number {
 }
 
 function detailText(state: CallState): string | undefined {
-  if (state.status === 'RECONNECTING') return 'Your call will pick up where it left off.';
+  if (state.status === 'RECONNECTING') return RECONNECTING_DETAIL;
   return activityText(state);
 }
 
@@ -403,7 +405,7 @@ function ActiveCall({
                 borderColor: ringColor,
                 // Hex colours only: the working and connecting greys are rgba and never glow.
                 boxShadow:
-                  live && !reducedMotion && ringColor.startsWith('#')
+                  live && !reducedMotion && status !== 'RECONNECTING' && ringColor.startsWith('#')
                     ? `0 0 24px ${ringColor}55`
                     : undefined,
               },
@@ -462,7 +464,14 @@ function ActiveCall({
               width={waveWidth}
               height={waveHeight}
               mode={wave.mode}
+              animated={status !== 'RECONNECTING'}
             />
+          )}
+        </View>
+
+        <View style={{ minHeight: 24 * fontScale, justifyContent: 'center' }}>
+          {view.notice !== undefined && (
+            <NoticeLine text={noticeText(view.notice)} tone="warning" />
           )}
         </View>
 
@@ -492,11 +501,6 @@ function ActiveCall({
                 >
                   {captionTail(view.reply.text, REPLY_TAIL_CHARS)}
                   {status === 'AGENT_SPEAKING' && !reducedMotion && <Caret />}
-                </Text>
-              )}
-              {view.notice !== undefined && (
-                <Text accessibilityRole="alert" style={[type.caption, styles.notice]}>
-                  {noticeText(view.notice)}
                 </Text>
               )}
             </View>
@@ -679,6 +683,7 @@ function FinishedCall({
     failed: failed !== undefined,
     retryable: failed?.retryable === true,
     demo,
+    lost: lostCall(call, view.connectedAt),
   });
   const run = (does: FinishedAction['does']) => {
     const fromFirstRun = demoFromFirstRun();
@@ -737,7 +742,9 @@ function FinishedCall({
             )}
           </View>
           <Text accessibilityRole="header" style={[type.display, styles.outcomeTitle]}>
-            {statusLabel(call, view.connectedAt) || 'Call ended'}
+            {lostCall(call, view.connectedAt)
+              ? 'Call lost'
+              : statusLabel(call, view.connectedAt) || 'Call ended'}
           </Text>
           {duration !== undefined && (
             <Text
@@ -823,8 +830,11 @@ export default function CallScreen() {
     );
     return () => controller.abort();
   }, [agentId]);
-  const title =
-    typeof params.name === 'string' && params.name !== '' ? params.name : 'Twring test line';
+  const title = callTitle({
+    agentId,
+    paramName: typeof params.name === 'string' ? params.name : undefined,
+    agentName: agent?.id === agentId ? agent?.name : undefined,
+  });
   const retry = () =>
     void callController()?.start(agentId !== undefined ? { agent_id: agentId } : {}, title);
 
@@ -919,7 +929,6 @@ const styles = StyleSheet.create({
     lineHeight: REPLY_LINE_HEIGHT,
     textAlign: 'center',
   },
-  notice: { color: palette.reconnecting, textAlign: 'center' },
   rollUp: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   captionFrame: { alignItems: 'center', justifyContent: 'flex-end', overflow: 'hidden' },
   caption: {

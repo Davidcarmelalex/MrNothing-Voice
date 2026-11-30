@@ -2,10 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import { finishedActions, finishedCallExit } from './finished-actions';
 
-const base = { needsSettings: false, failed: false, retryable: false, demo: false };
+const base = { needsSettings: false, failed: false, retryable: false, demo: false, lost: false };
 const labels = (input: typeof base) => finishedActions(input).map((a) => `${a.kind}:${a.label}`);
 
 describe('call ended actions', () => {
+  it('a lost call offers Call again', () => {
+    expect(finishedActions({ ...base, failed: true, lost: true })[0]).toEqual({
+      kind: 'primary',
+      label: 'Call again',
+      does: 'retry',
+    });
+  });
+
   it('keeps the buttons for a normal call', () => {
     expect(labels(base)).toEqual(['primary:Call again', 'ghost:Done']);
     expect(labels({ ...base, failed: true, retryable: true })).toEqual([
@@ -42,9 +50,13 @@ describe('call ended actions', () => {
       for (const failed of flags)
         for (const retryable of flags)
           for (const needsSettings of flags) {
-            const primaries = finishedActions({ demo, failed, retryable, needsSettings }).filter(
-              (a) => a.kind === 'primary',
-            );
+            const primaries = finishedActions({
+              demo,
+              failed,
+              retryable,
+              needsSettings,
+              lost: false,
+            }).filter((a) => a.kind === 'primary');
             expect(primaries.length).toBeLessThanOrEqual(1);
           }
   });

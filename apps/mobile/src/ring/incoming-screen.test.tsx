@@ -67,6 +67,7 @@ vi.mock('react', async (importOriginal) => {
   };
 });
 vi.mock('react-native', () => ({
+  AccessibilityInfo: { announceForAccessibility: () => undefined },
   ActivityIndicator: 'ActivityIndicator',
   AppState: {
     addEventListener: (_: string, fn: (next: string) => void) => {
@@ -112,6 +113,12 @@ vi.mock('expo-router', () => ({
 vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 vi.mock('@/api', () => ({ twringApi: () => hooks.api }));
 vi.mock('@/call/start', () => ({ startCall: vi.fn() }));
+vi.mock('@/agents/ai-app', () => ({ isAiApp: () => false }));
+vi.mock('@/agents/agent-cache', () => ({
+  agentCache: () => ({ load: () => Promise.resolve(undefined) }),
+}));
+vi.mock('@/components/NoticeLine', () => ({ NoticeLine: 'NoticeLine' }));
+vi.mock('@/ring/incoming-copy', async () => import('./incoming-copy'));
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }));
 vi.mock('@/components/GhostButton', () => ({ GhostButton: 'GhostButton' }));
 vi.mock('@/components/Icon', () => ({ Icon: 'Icon' }));
@@ -262,7 +269,7 @@ describe('incoming ring screen re-checks', () => {
     hooks.api = { getInvite, answerInvite, getAgent: () => new Promise(() => undefined) };
     render();
     await flush();
-    const answer = tree.find((e) => e.props.accessibilityLabel === 'Answer call from Ada');
+    const answer = tree.find((e) => e.props.accessibilityLabel === 'Answer: Ada');
     (answer?.props.onPress as () => void)();
     await flush();
     await flush();
