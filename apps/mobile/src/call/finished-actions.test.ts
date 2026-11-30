@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { finishedActions } from './finished-actions';
+import { finishedActions, finishedCallExit } from './finished-actions';
 
 const base = { needsSettings: false, failed: false, retryable: false, demo: false };
 const labels = (input: typeof base) => finishedActions(input).map((a) => `${a.kind}:${a.label}`);
@@ -47,5 +47,17 @@ describe('call ended actions', () => {
             );
             expect(primaries.length).toBeLessThanOrEqual(1);
           }
+  });
+});
+
+describe('finishedCallExit', () => {
+  it('a demo that connected ends first run: leave to Agents', () => {
+    expect(finishedCallExit({ demo: true, connected: true })).toBe('agents');
+  });
+  it('a demo that never connected goes back one step', () => {
+    expect(finishedCallExit({ demo: true, connected: false })).toBe('back');
+  });
+  it('any other call goes back', () => {
+    expect(finishedCallExit({ demo: false, connected: true })).toBe('back');
   });
 });

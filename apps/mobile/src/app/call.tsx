@@ -57,7 +57,7 @@ import {
   useCallView,
 } from '@/call/session';
 import { INTERRUPTION_NOTICE } from '@/call/call-interruption';
-import { finishedActions, type FinishedAction } from '@/call/finished-actions';
+import { finishedActions, finishedCallExit, type FinishedAction } from '@/call/finished-actions';
 import { activeWave, hearingLabel, ringKey } from '@/call/portrait';
 import { callLook, waveIntensity } from '@/call/wave';
 import { ApprovalCard } from '@/components/ApprovalCard';
@@ -77,7 +77,6 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { Sheet } from '@/components/Sheet';
 import { Waveform } from '@/components/Waveform';
 import { showAudioRoutePicker } from '@/platform/audio-route';
-import { REDESIGN } from '@/config/redesign';
 import {
   clearDemoFromFirstRun,
   connectParamsAfterDemo,
@@ -109,6 +108,13 @@ function close() {
   ringPlatform.setShowWhenLocked(false);
   if (router.canGoBack()) router.back();
   else router.replace('/');
+}
+
+function closeToAgents() {
+  callController()?.reset();
+  ringPlatform.setShowWhenLocked(false);
+  clearDemoFromFirstRun();
+  router.replace('/');
 }
 
 function minimize() {
@@ -627,6 +633,7 @@ function FinishedCall({
   retry,
   protocol,
   demo,
+  leave,
 }: {
   view: CallView;
   title: string;
@@ -636,6 +643,8 @@ function FinishedCall({
   protocol?: AgentProtocol;
   /** The Twring demo line: leads on to connecting your own agent (redesign only). */
   demo: boolean;
+  /** Leaves the finished call: back one step, or to Agents once the demo connected. */
+  leave: () => void;
 }) {
   const { call } = view;
   const duration =
@@ -668,7 +677,7 @@ function FinishedCall({
         retry();
         return;
       case 'close':
-        close();
+        leave();
         return;
       case 'connect':
         callController()?.reset();
@@ -684,7 +693,7 @@ function FinishedCall({
     // The rating note opens the keyboard: keep Send and Done above it, as the chat screen does.
     <KeyboardAvoidingView behavior="padding" style={styles.outcomeKeyboard}>
       <View style={styles.topBar}>
-        <CallBackButton onPress={close} />
+        <CallBackButton onPress={leave} />
       </View>
       <ScrollView
         contentContainerStyle={styles.outcomeScrollContent}
@@ -805,17 +814,23 @@ export default function CallScreen() {
   const retry = () =>
     void callController()?.start(agentId !== undefined ? { agent_id: agentId } : {}, title);
 
+  const demo = agentId === DEMO_AGENT_ID;
+  const leave =
+    finishedCallExit({ demo, connected: view.connectedAt !== undefined }) === 'agents'
+      ? closeToAgents
+      : close;
+
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (active) {
         minimize();
         return true;
       }
-      close();
+      leave();
       return true;
     });
     return () => subscription.remove();
-  }, [active]);
+  }, [active, leave]);
 
   return (
     <CallScreenFrame style={styles.container} horizontalPadding={space.xl}>
@@ -844,7 +859,8 @@ export default function CallScreen() {
           agent={agent?.id === agentId ? agent : undefined}
           retry={retry}
           protocol={agent?.id === agentId ? agent?.protocol : undefined}
-          demo={REDESIGN && agentId === DEMO_AGENT_ID}
+          demo={demo}
+          leave={leave}
         />
       )}
     </CallScreenFrame>

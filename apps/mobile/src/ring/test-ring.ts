@@ -50,9 +50,9 @@ export function createTestRing(deps: {
   setTimer(fn: () => void, ms: number): () => void;
 }) {
   let state: TestRingState = { kind: 'idle' };
-  let disposed = false;
+  let released = false;
   let clearHint: (() => void) | undefined;
-  const controller = new AbortController();
+  let controller = new AbortController();
   const listeners = new Set<() => void>();
   const set = (next: TestRingState) => {
     state = next;
@@ -67,26 +67,40 @@ export function createTestRing(deps: {
     },
     state: () => state,
     start: async () => {
-      if (disposed || state.kind === 'sending') return;
+      if (released || state.kind === 'sending') return;
       clearHint?.();
       clearHint = undefined;
       set({ kind: 'sending' });
       try {
         await deps.send(controller.signal);
-        if (disposed) return;
+        if (released) return;
         set({ kind: 'sent', hint: false });
         clearHint = deps.setTimer(() => {
-          if (!disposed) set({ kind: 'sent', hint: true });
+          if (!released) set({ kind: 'sent', hint: true });
         }, TEST_RING_HINT_AFTER_MS);
       } catch (error) {
-        if (!disposed) set({ kind: 'failed', copy: testRingErrorCopy(error) });
+        if (!released) set({ kind: 'failed', copy: testRingErrorCopy(error) });
       }
     },
-    dispose: () => {
-      disposed = true;
+    /** The screen is back (a remount): live again, with a fresh signal. */
+    attach: () => {
+      if (!released) return;
+      released = false;
+      controller = new AbortController();
+    },
+    /** The screen went: no timer or late answer outlives it. Listeners unsubscribe themselves. */
+    release: () => {
+      released = true;
       clearHint?.();
+      clearHint = undefined;
       controller.abort();
-      listeners.clear();
+      if (state.kind === 'sending') set({ kind: 'idle' });
+    },
+    dispose: () => {
+      released = true;
+      clearHint?.();
+      clearHint = undefined;
+      controller.abort();
     },
   };
 }

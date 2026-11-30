@@ -34,6 +34,29 @@ function timers() {
 }
 
 describe('test ring', () => {
+  it('works again after release and attach (a remount)', async () => {
+    const t = timers();
+    const send = vi.fn(() => Promise.resolve({ ring_at: '2026-11-30T10:00:05.000Z' }));
+    const ring = createTestRing({ send, setTimer: t.setTimer });
+    ring.attach();
+    ring.release();
+    ring.attach();
+    await ring.start();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(ring.state()).toEqual({ kind: 'sent', hint: false });
+    const signal = (send.mock.calls[0] as unknown as [AbortSignal])[0];
+    expect(signal.aborted).toBe(false);
+  });
+
+  it('does nothing while released', async () => {
+    const t = timers();
+    const send = vi.fn(() => Promise.resolve({}));
+    const ring = createTestRing({ send, setTimer: t.setTimer });
+    ring.release();
+    await ring.start();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('sends, says it is ringing, then shows the hint after 20 s', async () => {
     const t = timers();
     const send = vi.fn(() => Promise.resolve({ ring_at: '2026-11-30T10:00:05.000Z' }));

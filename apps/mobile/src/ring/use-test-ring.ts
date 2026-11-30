@@ -22,7 +22,11 @@ export function useTestRing(): { state: TestRingState; start(): void } {
       setTimer: realTimer,
     }),
   );
-  useEffect(() => () => ring.dispose(), [ring]);
+  // StrictMode and Fast Refresh run this cleanup and then the effect again: attach brings it back.
+  useEffect(() => {
+    ring.attach();
+    return () => ring.release();
+  }, [ring]);
   const state = useSyncExternalStore(ring.subscribe, ring.state);
   return { state, start: () => void ring.start() };
 }

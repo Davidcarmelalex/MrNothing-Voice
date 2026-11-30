@@ -28,3 +28,11 @@ export function finishedActions(input: {
   if (input.failed) return [done];
   return [{ kind: 'primary', label: 'Call again', does: 'retry' }, done];
 }
+
+/**
+ * Where leaving a finished call goes. The demo call was opened from first run; once it connected,
+ * first run is done, so Back and Done end on Agents instead of popping back to Step 1.
+ */
+export function finishedCallExit(input: { demo: boolean; connected: boolean }): 'back' | 'agents' {
+  return input.demo && input.connected ? 'agents' : 'back';
+}

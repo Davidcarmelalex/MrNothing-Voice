@@ -17,10 +17,14 @@ import {
   firstRunDecision,
   firstRunUser,
   loadOnboardingSeen,
+  onboardingWritesSettled,
+  parseSeenAccounts,
   rememberOnboardingSeen,
   resetOnboardingStateForTests,
+  SEEN_ACCOUNTS_MAX,
   seenForUser,
   seenInProcess,
+  withSeenAccount,
 } from './state';
 
 describe('loaded flag is keyed by account', () => {
@@ -48,11 +52,13 @@ describe('in-process seen flag', () => {
     expect(seenInProcess('user-a')).toBe(true);
     expect(seenInProcess('user-b')).toBe(false);
   });
-  it('does not rewrite the store when already remembered', () => {
+  it('does not rewrite the store when already remembered', async () => {
     rememberOnboardingSeen('user-a');
     rememberOnboardingSeen('user-a');
+    await onboardingWritesSettled();
     expect(store.setItemAsync).toHaveBeenCalledTimes(1);
     rememberOnboardingSeen('user-b');
+    await onboardingWritesSettled();
     expect(store.setItemAsync).toHaveBeenCalledTimes(2);
   });
 });
@@ -87,6 +93,8 @@ describe('stored flag', () => {
   it('a denial alone does not mark first run seen', async () => {
     // Nothing but rememberOnboardingSeen writes the flag: a fresh account reads false.
     await expect(loadOnboardingSeen('user-c')).resolves.toBe(false);
+    await onboardingWritesSettled();
+    expect(store.items.has('twring.onboarding_seen')).toBe(false);
   });
   it('reads a failing store as not seen', async () => {
     store.getItemAsync.mockRejectedValueOnce(new Error('locked'));
@@ -96,5 +104,50 @@ describe('stored flag', () => {
     expect(firstRunUser({ status: 'signed_in', userId: 'u1' } as never)).toBe('u1');
     expect(firstRunUser({ status: 'disabled' } as never)).toBe('local');
     expect(firstRunUser({ status: 'signed_out' } as never)).toBeUndefined();
+  });
+});
+
+describe('seen accounts', () => {
+  it('reads the old one-id value as a list', () => {
+    expect(parseSeenAccounts('user-a')).toEqual(['user-a']);
+    expect(parseSeenAccounts('["user-a","user-b"]')).toEqual(['user-a', 'user-b']);
+    expect(parseSeenAccounts(null)).toEqual([]);
+    expect(parseSeenAccounts('')).toEqual([]);
+    expect(parseSeenAccounts('[1,"user-a"]')).toEqual(['user-a']);
+  });
+
+  it('keeps the newest first, without repeats, at most the cap', () => {
+    const many = Array.from({ length: SEEN_ACCOUNTS_MAX }, (_, i) => `u${i}`);
+    expect(withSeenAccount(many, 'u3')[0]).toBe('u3');
+    expect(withSeenAccount(many, 'new')).toHaveLength(SEEN_ACCOUNTS_MAX);
+    expect(withSeenAccount(['a'], 'a')).toEqual(['a']);
+  });
+
+  it('remembers two accounts on one phone', async () => {
+    rememberOnboardingSeen('user-a');
+    await onboardingWritesSettled();
+    rememberOnboardingSeen('user-b');
+    await onboardingWritesSettled();
+    resetOnboardingStateForTests();
+    expect(await loadOnboardingSeen('user-a')).toBe(true);
+    expect(await loadOnboardingSeen('user-b')).toBe(true);
+    expect(await loadOnboardingSeen('user-c')).toBe(false);
+  });
+
+  it('upgrades an old stored id without losing it', async () => {
+    store.items.set('twring.onboarding_seen', 'user-a');
+    rememberOnboardingSeen('user-b');
+    await onboardingWritesSettled();
+    expect(JSON.parse(store.items.get('twring.onboarding_seen') ?? '[]')).toEqual([
+      'user-b',
+      'user-a',
+    ]);
+  });
+
+  it('a failed write still counts in this app process', async () => {
+    store.setItemAsync.mockRejectedValueOnce(new Error('keystore'));
+    rememberOnboardingSeen('user-a');
+    await onboardingWritesSettled();
+    expect(await loadOnboardingSeen('user-a')).toBe(true);
   });
 });
