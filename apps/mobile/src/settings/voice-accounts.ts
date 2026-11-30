@@ -50,5 +50,15 @@ export function removeConfirmMessage(provider: SpeechProvider): string {
 
 /** The call-ended copy when the gateway says a person's own key was refused. */
 export function keyRefusedCallMessage(provider: SpeechProvider): string {
-  return `Your ${providerLabel(provider)} key was refused, so the call ended. Update it in Settings, Your own voice accounts.`;
+  return `Your ${providerLabel(provider)} key was refused, so the call ended. Update it in Settings, under Advanced.`;
 }
+
+/**
+ * Where to get a key for each service (ruling R2). The owner checks these before release: the
+ * pages are the providers' own, so a provider that moves its page needs a one-line change here.
+ */
+export const KEY_HELP_URL: Record<SpeechProvider, string> = {
+  deepgram: 'https://console.deepgram.com/',
+  cartesia: 'https://play.cartesia.ai/keys',
+  xai: 'https://console.x.ai/',
+};

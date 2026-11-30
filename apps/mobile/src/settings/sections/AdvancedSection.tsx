@@ -1,15 +1,32 @@
 import { router } from 'expo-router';
 
 import { SettingsGroup, SettingsRow } from '@/components/SettingsGroup';
+import { UnavailableRow } from '@/components/UnavailableRow';
 
 import { rowDivider, type SettingsGroupSpec } from '../groups';
 
 /** For people who run their own pieces: voice accounts, private chats and their own server. */
-export function AdvancedSection({ group }: { group: SettingsGroupSpec }) {
+export function AdvancedSection({
+  group,
+  voiceServiceUnavailable = false,
+  onRetryVoiceService,
+}: {
+  group: SettingsGroupSpec;
+  /** The server has voice services but did not answer: the row stays and offers Try again. */
+  voiceServiceUnavailable?: boolean;
+  onRetryVoiceService?: () => void;
+}) {
   const has = (id: (typeof group.rows)[number]) => group.rows.includes(id);
   return (
     <SettingsGroup title={group.title}>
-      {has('voice-service') && (
+      {has('voice-service') && voiceServiceUnavailable && (
+        <UnavailableRow
+          label="Use your own voice service"
+          divider={rowDivider(group.rows, 'voice-service')}
+          onRetry={() => onRetryVoiceService?.()}
+        />
+      )}
+      {has('voice-service') && !voiceServiceUnavailable && (
         <SettingsRow
           label="Use your own voice service"
           value="Use your own Deepgram, Cartesia or xAI"

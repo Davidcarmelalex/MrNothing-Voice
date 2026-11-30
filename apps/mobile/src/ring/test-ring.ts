@@ -110,3 +110,18 @@ export function createTestRing(deps: {
     },
   };
 }
+
+/** The one line under a test ring's button: neutral when it went out, a warning when it did not. */
+export function testRingNotice(
+  state: TestRingState,
+): { text: string; tone: 'info' | 'warning' } | undefined {
+  switch (state.kind) {
+    case 'idle':
+    case 'sending':
+      return undefined;
+    case 'sent':
+      return { text: state.hint ? TEST_RING_COPY.hint : TEST_RING_COPY.sent, tone: 'info' };
+    case 'failed':
+      return { text: state.copy.message, tone: 'warning' };
+  }
+}

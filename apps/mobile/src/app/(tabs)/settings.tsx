@@ -27,7 +27,8 @@ export default function SettingsScreen() {
   const demo = useDemoLine();
   const chatsAvailable = useChatList().available;
   const privateChats = usePrivateAvailability();
-  const { usage, voiceAccounts } = useSettingsData();
+  const { usage, voiceAccounts, voiceAccountsUnavailable, retryUsage, retryVoiceAccounts } =
+    useSettingsData();
   const selfhosted = server.kind === 'selfhost';
   const signedIn = auth.status === 'signed_in';
   const devBuild = __DEV__;
@@ -66,8 +67,10 @@ export default function SettingsScreen() {
                 key={group.id}
                 title={group.title}
                 signedIn={signedIn}
+                selfhosted={selfhosted}
                 usage={usage}
                 chatsAvailable={chatsAvailable}
+                onRetryUsage={retryUsage}
               />
             );
           case 'language':
@@ -85,7 +88,14 @@ export default function SettingsScreen() {
           case 'privacy-data':
             return <PrivacyDataSection key={group.id} group={group} selfhosted={selfhosted} />;
           case 'advanced':
-            return <AdvancedSection key={group.id} group={group} />;
+            return (
+              <AdvancedSection
+                key={group.id}
+                group={group}
+                voiceServiceUnavailable={voiceAccountsUnavailable}
+                onRetryVoiceService={retryVoiceAccounts}
+              />
+            );
           case 'about':
             return <AboutSection key={group.id} group={group} />;
           case 'developer':

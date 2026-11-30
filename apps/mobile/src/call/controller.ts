@@ -199,7 +199,7 @@ const COPY: Record<CallErrorCode, { message: string; retryable: boolean }> = {
   },
   SPEECH_KEY_REFUSED: {
     message:
-      'Your voice account key was refused, so the call ended. Update it in Settings, Your own voice accounts.',
+      'Your voice account key was refused, so the call ended. Update it in Settings, under Advanced.',
     retryable: false,
   },
   AUDIO_UNAVAILABLE: { message: AUDIO_UNAVAILABLE_MESSAGE, retryable: true },

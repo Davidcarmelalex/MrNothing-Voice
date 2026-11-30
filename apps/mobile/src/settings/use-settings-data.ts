@@ -1,7 +1,7 @@
 import type { MeUsageResponse } from '@twring/contracts';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { twringApi } from '@/api';
+import { ApiError, twringApi } from '@/api';
 import { demoLine } from '@/demo/demo-line';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { languageStore } from '@/language/store';
@@ -9,40 +9,97 @@ import { languageStore } from '@/language/store';
 export type Usage =
   { state: 'loading' } | { state: 'loaded'; usage: MeUsageResponse } | { state: 'unavailable' };
 
+/** `off`: the server has no voice accounts (a 404). `unavailable`: it has them but did not answer. */
+export type VoiceAccounts = 'loading' | 'on' | 'off' | 'unavailable';
+
+/** What a failed voice-keys read means for the row: a 404 hides it, anything else keeps its place. */
+export function voiceAccountsAfterFailure(previous: VoiceAccounts, reason: unknown): VoiceAccounts {
+  if (reason instanceof ApiError && reason.status === 404) return 'off';
+  return previous === 'on' ? 'on' : 'unavailable';
+}
+
 /**
  * What Settings reads from the server on every visit and every return to the app: today's usage,
- * whether the voice accounts setting exists, and the language. Rows that depend on it read it here.
+ * whether the voice accounts setting exists, and the language. Rows that depend on it read it here,
+ * and each can be asked again on its own.
  */
-export function useSettingsData(): { usage: Usage; voiceAccounts: boolean } {
+export function useSettingsData(): {
+  usage: Usage;
+  /** The voice service row is shown: the server has it, even when it did not answer just now. */
+  voiceAccounts: boolean;
+  voiceAccountsUnavailable: boolean;
+  retryUsage: () => void;
+  retryVoiceAccounts: () => void;
+} {
   const [usage, setUsage] = useState<Usage>({ state: 'loading' });
-  // Shown only when the server has the feature on (a 404 or any failure hides the row).
-  const [voiceAccounts, setVoiceAccounts] = useState(false);
+  const [voice, setVoice] = useState<VoiceAccounts>('loading');
+  const retrying = useRef<Record<string, AbortController | undefined>>({});
 
-  useFocusRefresh(() => {
+  const loadUsage = useCallback((signal: AbortSignal) => {
     const api = twringApi();
-    // Without a configured server, the section simply stays hidden.
-    if (api === undefined) return;
-    const controller = new AbortController();
+    if (api === undefined) {
+      setUsage({ state: 'unavailable' });
+      return;
+    }
     const started = demoLine.generation;
-    api.usage(controller.signal).then(
+    api.usage(signal).then(
       (result) => {
+        if (signal.aborted) return;
         setUsage({ state: 'loaded', usage: result });
         // The same answer feeds the demo row: one fetch per visit.
-        if (!controller.signal.aborted) demoLine.apply(result, started);
+        demoLine.apply(result, started);
       },
       () => {
-        if (!controller.signal.aborted) setUsage({ state: 'unavailable' });
+        // A failed refresh keeps the numbers already shown.
+        if (!signal.aborted)
+          setUsage((now) => (now.state === 'loaded' ? now : { state: 'unavailable' }));
       },
     );
+  }, []);
+
+  const loadVoice = useCallback((signal: AbortSignal) => {
+    const api = twringApi();
+    if (api === undefined) return;
+    api.listSpeechKeys(signal).then(
+      () => {
+        if (!signal.aborted) setVoice('on');
+      },
+      (reason: unknown) => {
+        if (!signal.aborted) setVoice((now) => voiceAccountsAfterFailure(now, reason));
+      },
+    );
+  }, []);
+
+  useFocusRefresh(() => {
+    const controller = new AbortController();
+    loadUsage(controller.signal);
     void languageStore.load(true);
-    api.listSpeechKeys(controller.signal).then(
-      () => setVoiceAccounts(true),
-      () => {
-        if (!controller.signal.aborted) setVoiceAccounts(false);
-      },
-    );
+    loadVoice(controller.signal);
     return () => controller.abort();
   });
 
-  return { usage, voiceAccounts };
+  // A retry runs on its own controller; leaving the screen or a newer retry cancels it.
+  useEffect(() => {
+    const open = retrying.current;
+    return () => Object.values(open).forEach((controller) => controller?.abort());
+  }, []);
+  const retry = useCallback((key: string, run: (signal: AbortSignal) => void) => {
+    retrying.current[key]?.abort();
+    const controller = new AbortController();
+    retrying.current[key] = controller;
+    run(controller.signal);
+  }, []);
+
+  return {
+    usage,
+    voiceAccounts: voice === 'on' || voice === 'unavailable',
+    voiceAccountsUnavailable: voice === 'unavailable',
+    retryUsage: () => {
+      setUsage({ state: 'loading' });
+      retry('usage', loadUsage);
+    },
+    retryVoiceAccounts: () => {
+      retry('voice', loadVoice);
+    },
+  };
 }

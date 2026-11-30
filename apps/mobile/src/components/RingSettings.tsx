@@ -1,18 +1,23 @@
+import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { apiErrorCopy, twringApi, type ErrorCopy } from '@/api';
 import { ErrorNotice } from '@/components/ErrorNotice';
 import { Choice } from '@/components/Choice';
+import { NoticeLine } from '@/components/NoticeLine';
 import { SettingsGroup, SettingsRow } from '@/components/SettingsGroup';
 import { Sheet } from '@/components/Sheet';
-import { StatusDot } from '@/components/StatusDot';
-import { TextButton } from '@/components/TextButton';
+import { TimePickerSheet } from '@/components/TimePickerSheet';
 import { Toggle } from '@/components/Toggle';
+import { UnavailableRow } from '@/components/UnavailableRow';
 import { useFocusRefresh } from '@/hooks/foreground';
-import { ringPlatform, type RingPermissions } from '@/platform/ring';
+import { ringPlatform } from '@/platform/ring';
 import type { RingSettings as Settings } from '@/ring/protocol';
-import { allowNotifications } from '@/ring/service';
+import { readyToRingValue } from '@/ring/readiness';
+import { TEST_RING_COPY, testRingNotice } from '@/ring/test-ring';
+import { useReadiness } from '@/ring/use-readiness';
+import { useTestRing } from '@/ring/use-test-ring';
 import {
   applyFields,
   createSaveQueue,
@@ -22,45 +27,37 @@ import {
   formFromSettings,
   sameForm,
   persistRingSettings,
-  ringSummary,
   settingsFromForm,
+  withQuietTime,
   type RingSettingsForm,
   type SaveFailure,
   type SaveField,
   type SaveOutcome,
 } from '@/ring/settings';
-import { font } from '@/theme/fonts';
-import { radius, space, type, usePalette } from '@/theme/tokens';
+import { space, type, usePalette } from '@/theme/tokens';
 
 type Load =
   | { state: 'loading' }
   | { state: 'loaded'; settings: Settings }
   | { state: 'failed'; error: ErrorCopy };
 
-/** Whether this phone can ring right now, and what to fix when it cannot. */
-function usePermissions(): RingPermissions {
-  const [permissions, setPermissions] = useState(() => ringPlatform.permissions());
-  useEffect(() => {
-    // Coming back from system settings re-reads them.
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setPermissions(ringPlatform.permissions());
-    });
-    return () => subscription.remove();
-  }, []);
-  return permissions;
-}
+/** Which end of quiet hours the time picker is changing. */
+type PickerField = 'start' | 'end';
 
 function LabeledSwitch({
   label,
   hint,
   value,
   disabled,
+  pending = false,
   onChange,
 }: {
   label: string;
   hint: string;
   value: boolean;
   disabled: boolean;
+  /** A save is on its way: the switch shows its new state, waits, and says so. */
+  pending?: boolean;
   onChange: (value: boolean) => void;
 }) {
   const palette = usePalette();
@@ -70,10 +67,10 @@ function LabeledSwitch({
       accessibilityRole="switch"
       accessibilityLabel={label}
       accessibilityHint={hint}
-      accessibilityState={{ checked: value, disabled }}
+      accessibilityState={{ checked: value, disabled: disabled || pending, busy: pending }}
       accessibilityActions={[{ name: 'activate' }]}
       onAccessibilityAction={() => {
-        if (!disabled) onChange(!value);
+        if (!disabled && !pending) onChange(!value);
       }}
       style={[styles.switchRow, { borderColor: palette.border }]}
     >
@@ -85,7 +82,7 @@ function LabeledSwitch({
         <Toggle
           accessibilityLabel={label}
           value={value}
-          disabled={disabled}
+          disabled={disabled || pending}
           onValueChange={onChange}
         />
       </View>
@@ -93,7 +90,10 @@ function LabeledSwitch({
   );
 }
 
-/** Settings → Incoming calls: can agents ring me, Do not disturb, and quiet hours. */
+/**
+ * Settings, Calls: Ready to ring, a test ring, Do not disturb, quiet hours and what comes after a
+ * call's work. The rows after it (Today's calling) arrive as `footer`.
+ */
 export function RingSettings({
   footer,
   chatsAvailable = false,
@@ -102,12 +102,16 @@ export function RingSettings({
   chatsAvailable?: boolean;
 }) {
   const palette = usePalette();
-  const permissions = usePermissions();
+  const readiness = useReadiness();
+  const testRing = useTestRing();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [form, setForm] = useState<RingSettingsForm | undefined>(undefined);
   const [saveError, setSaveError] = useState<SaveFailure<ErrorCopy>>();
   const [resultSheet, setResultSheet] = useState(false);
-  const [invalid, setInvalid] = useState<'start' | 'end' | undefined>(undefined);
+  const [invalid, setInvalid] = useState<PickerField | undefined>(undefined);
+  const [picking, setPicking] = useState<PickerField>();
+  // Fields whose save is on its way: their switch waits instead of taking a second tap.
+  const [pending, setPending] = useState<ReadonlySet<SaveField>>(new Set());
 
   // A save wins over any read issued before it ended, even one that answers after it.
   const readGate = useRef(createSettingsReadGate()).current;
@@ -156,9 +160,8 @@ export function RingSettings({
   useEffect(() => {
     queueRef.current = createSaveQueue({
       run: (next) => runRef.current(next),
-      // Nothing on screen waits on a save: the switch already shows its new state, a failure
-      // shows the error line, and a spinner here pushed the rows below it down and back up.
-      onPending: () => undefined,
+      // The switch already shows its new state; it only waits (no spinner, so no rows move).
+      onPending: (fields) => setPending(fields),
       onSettled: (outcome, fields, sent) => {
         if (outcome === undefined) return;
         const settled = outcome.ok
@@ -214,62 +217,47 @@ export function RingSettings({
     queueRef.current?.enqueue(next, field);
   }
 
-  const ready = permissions.notifications && permissions.fullScreen && permissions.channel;
-  const inputStyle = (field: 'start' | 'end') => [
-    type.body,
-    styles.time,
-    {
-      color: palette.textPrimary,
-      backgroundColor: palette.surface,
-      borderColor: invalid === field ? palette.danger : palette.border,
-    },
-  ];
+  function pickTime(field: PickerField, value: string) {
+    setPicking(undefined);
+    if (form === undefined) return;
+    // Quiet from 22:00 to 22:00 is no time at all: it never saves, and the row says why.
+    const check = withQuietTime(form, field, value);
+    if (!check.ok) {
+      setInvalid(check.field);
+      return;
+    }
+    setInvalid(undefined);
+    save(check.form, 'times');
+  }
+
+  const resultLabel = 'When work finishes';
+  const notice = testRingNotice(testRing.state);
+  const sendingTest = testRing.state.kind === 'sending';
 
   return (
     <SettingsGroup title="Calls">
       {ringPlatform.supported && (
-        <View accessible style={[styles.readiness, { borderColor: palette.border }]}>
-          <StatusDot color={ready ? palette.accent : palette.warning} />
-          <View style={styles.flex}>
-            <Text style={[type.body, { color: palette.textPrimary }]}>Let agents ring me</Text>
-            <Text style={[type.caption, { color: ready ? palette.accent : palette.warning }]}>
-              {ready
-                ? 'Ready. Your agents can ring this phone, even when it is locked.'
-                : 'Not ready yet. Fix the items below so you hear your agents call.'}
-            </Text>
-          </View>
-        </View>
-      )}
-      {ringPlatform.supported && !permissions.notifications && (
         <SettingsRow
-          label="Notifications are off"
-          value="Turn them on, or agents' calls cannot ring."
-          layout="stacked"
-          accessibilityHint="Asks for permission or opens system settings"
+          label="Ready to ring"
+          value={readyToRingValue(readiness.rows)}
+          accessibilityHint="Opens what to allow so your agents can ring this phone"
+          onPress={() => router.push('/settings/ready')}
+        />
+      )}
+      {ringPlatform.supported && (
+        <SettingsRow
+          label="Send me a test ring"
+          value={sendingTest ? TEST_RING_COPY.sending : undefined}
+          accessibilityHint="Rings this phone once to check it works"
           onPress={() => {
-            void allowNotifications().then((granted) => {
-              if (!granted) ringPlatform.openNotificationSettings();
-            });
+            if (!sendingTest) testRing.start();
           }}
         />
       )}
-      {ringPlatform.supported && permissions.notifications && !permissions.channel && (
-        <SettingsRow
-          label="“Incoming agent calls” is muted"
-          value="Turn that notification category back on."
-          layout="stacked"
-          accessibilityHint="Opens system notification settings"
-          onPress={() => ringPlatform.openNotificationSettings()}
-        />
-      )}
-      {ringPlatform.supported && !permissions.fullScreen && (
-        <SettingsRow
-          label="Full-screen calls are off"
-          value="Allow full-screen notifications so a call shows over the lock screen."
-          layout="stacked"
-          accessibilityHint="Opens system settings"
-          onPress={() => ringPlatform.openFullScreenIntentSettings()}
-        />
+      {notice !== undefined && (
+        <View style={styles.notice}>
+          <NoticeLine text={notice.text} tone={notice.tone} />
+        </View>
       )}
 
       {load.state === 'loading' && (
@@ -278,18 +266,68 @@ export function RingSettings({
           color={palette.textSecondary}
         />
       )}
-      {load.state === 'failed' && <ErrorNotice error={load.error} onRetry={reload} />}
+      {load.state === 'failed' && <UnavailableRow label="Call settings" onRetry={reload} />}
       {load.state === 'loaded' && form !== undefined && (
         <>
           {ringPlatform.supported && (
-            <Text style={[type.caption, styles.summary, { color: palette.textSecondary }]}>
-              {ringSummary(load.settings)}
+            <LabeledSwitch
+              label="Do not disturb"
+              hint="Agents cannot ring you. You can still call them."
+              value={form.dnd}
+              disabled={false}
+              pending={pending.has('dnd')}
+              onChange={(dnd) => save({ ...form, dnd }, 'dnd')}
+            />
+          )}
+          {ringPlatform.supported && (
+            <LabeledSwitch
+              label="Quiet hours"
+              hint={`No rings between these times (${deviceTimeZone()}).`}
+              value={form.quietEnabled}
+              disabled={false}
+              pending={pending.has('quietEnabled')}
+              onChange={(quietEnabled) => save({ ...form, quietEnabled }, 'quietEnabled')}
+            />
+          )}
+          {ringPlatform.supported && form.quietEnabled && (
+            <>
+              <SettingsRow
+                label="Starts"
+                value={form.start}
+                mono
+                accessibilityLabel={`Quiet hours start, ${form.start}`}
+                accessibilityHint="Opens a time picker"
+                onPress={() => setPicking('start')}
+              />
+              <SettingsRow
+                label="Ends"
+                value={form.end}
+                mono
+                accessibilityLabel={`Quiet hours end, ${form.end}`}
+                accessibilityHint="Opens a time picker"
+                onPress={() => setPicking('end')}
+              />
+              <TimePickerSheet
+                visible={picking !== undefined}
+                title={picking === 'end' ? 'Quiet hours end' : 'Quiet hours start'}
+                value={picking === 'end' ? form.end : form.start}
+                onPick={(value) => picking !== undefined && pickTime(picking, value)}
+                onClose={() => setPicking(undefined)}
+              />
+            </>
+          )}
+          {invalid !== undefined && (
+            <Text
+              accessibilityRole="alert"
+              style={[type.caption, styles.explainer, { color: palette.danger }]}
+            >
+              Quiet hours need different start and end times.
             </Text>
           )}
           {chatsAvailable && ringPlatform.supported && (
             <>
               <SettingsRow
-                label="When work finishes after a call"
+                label={resultLabel}
                 value={form.afterCallResult === 'message' ? 'Send a message' : 'Ring me'}
                 onPress={() => {
                   // Read the latest first so a choice never overwrites a newer one unseen.
@@ -297,12 +335,9 @@ export function RingSettings({
                   setResultSheet(true);
                 }}
               />
-              <Text style={[type.caption, styles.explainer, { color: palette.textSecondary }]}>
-                Your agent's answer is always saved in the chat.
-              </Text>
               <Sheet
                 visible={resultSheet}
-                title="When work finishes after a call"
+                title={resultLabel}
                 onClose={() => setResultSheet(false)}
               >
                 <View style={styles.choices}>
@@ -336,65 +371,15 @@ export function RingSettings({
               Agents can't ring this phone. Their answers are saved in the chat.
             </Text>
           )}
-          {chatsAvailable &&
-            load.state === 'loaded' &&
-            load.settings.call_transcripts !== undefined && (
-              <LabeledSwitch
-                label="Call transcripts in chat"
-                hint="After each call, what you and your agent said appears on the call in its chat. Not in private chats."
-                value={form.callTranscripts ?? false}
-                disabled={false}
-                onChange={(callTranscripts) =>
-                  save({ ...form, callTranscripts }, 'callTranscripts')
-                }
-              />
-            )}
-          {ringPlatform.supported && (
+          {chatsAvailable && load.settings.call_transcripts !== undefined && (
             <LabeledSwitch
-              label="Do not disturb"
-              hint="Agents cannot ring you. You can still call them."
-              value={form.dnd}
+              label="Call transcripts in chat"
+              hint="After each call, what you and your agent said appears on the call in its chat. Not in private chats."
+              value={form.callTranscripts ?? false}
               disabled={false}
-              onChange={(dnd) => save({ ...form, dnd }, 'dnd')}
+              pending={pending.has('callTranscripts')}
+              onChange={(callTranscripts) => save({ ...form, callTranscripts }, 'callTranscripts')}
             />
-          )}
-          {ringPlatform.supported && (
-            <LabeledSwitch
-              label="Quiet hours"
-              hint={`No rings between these times (${deviceTimeZone()}).`}
-              value={form.quietEnabled}
-              disabled={false}
-              onChange={(quietEnabled) => save({ ...form, quietEnabled }, 'quietEnabled')}
-            />
-          )}
-          {ringPlatform.supported && form.quietEnabled && (
-            <View style={styles.times}>
-              <TextInput
-                accessibilityLabel="Quiet hours start, 24-hour time"
-                keyboardType="numbers-and-punctuation"
-                maxLength={5}
-                value={form.start}
-                onChangeText={(start) => setForm({ ...form, start })}
-                onEndEditing={() => save(form, 'times')}
-                style={inputStyle('start')}
-              />
-              <Text style={[type.body, { color: palette.textSecondary }]}>to</Text>
-              <TextInput
-                accessibilityLabel="Quiet hours end, 24-hour time"
-                keyboardType="numbers-and-punctuation"
-                maxLength={5}
-                value={form.end}
-                onChangeText={(end) => setForm({ ...form, end })}
-                onEndEditing={() => save(form, 'times')}
-                style={inputStyle('end')}
-              />
-              <TextButton label="Save" onPress={() => save(form, 'times')} />
-            </View>
-          )}
-          {invalid !== undefined && (
-            <Text accessibilityRole="alert" style={[type.caption, { color: palette.danger }]}>
-              Use 24-hour time, like 22:00 or 07:30.
-            </Text>
           )}
           {saveError !== undefined && (
             <ErrorNotice
@@ -413,16 +398,7 @@ export function RingSettings({
 }
 
 const styles = StyleSheet.create({
-  readiness: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    minHeight: 56,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  summary: { paddingHorizontal: 14, paddingTop: 12 },
+  notice: { paddingHorizontal: 14, paddingVertical: 12 },
   explainer: { paddingHorizontal: 14, paddingVertical: 8 },
   choices: { gap: space.md },
   flex: { flex: 1, gap: space.xs },
@@ -434,22 +410,5 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
     paddingVertical: 12,
-  },
-  times: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  time: {
-    minWidth: 84,
-    minHeight: 48,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    paddingHorizontal: space.md,
-    textAlign: 'center',
-    fontVariant: ['tabular-nums'],
-    fontFamily: font.mono,
   },
 });

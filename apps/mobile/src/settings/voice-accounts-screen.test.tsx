@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => {
     cursor: 0,
     keys,
     setListeningProvider: vi.fn(),
+    removeSpeechKey: vi.fn(),
+    openURL: vi.fn<(url: string) => Promise<void>>(),
     haptic: vi.fn(),
   };
 });
@@ -57,10 +59,13 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
   ActivityIndicator: 'ActivityIndicator',
-  Alert: { alert: vi.fn() },
+  Linking: { openURL: (url: string): Promise<void> => mocks.openURL(url) },
 }));
 vi.mock('@/api', () => ({
-  twringApi: () => ({ setListeningProvider: mocks.setListeningProvider }),
+  twringApi: () => ({
+    setListeningProvider: mocks.setListeningProvider,
+    removeSpeechKey: mocks.removeSpeechKey,
+  }),
 }));
 vi.mock('@/api/client', () => import('../api/client'));
 vi.mock('@/api/errors', () => import('../api/errors'));
@@ -68,6 +73,8 @@ vi.mock('@/settings/voice-accounts', () => import('./voice-accounts'));
 // Like the real hook: a fresh object each render, the same `data` until a read lands.
 vi.mock('@/hooks/useResource', () => ({ useResource: () => ({ ...mocks.keys }) }));
 vi.mock('@/components/Choice', () => ({ Choice: 'Choice' }));
+vi.mock('@/components/ConfirmSheet', () => ({ ConfirmSheet: 'ConfirmSheet' }));
+vi.mock('@/components/TextButton', () => ({ TextButton: 'TextButton' }));
 vi.mock('@/components/ErrorNotice', () => ({ ErrorNotice: 'ErrorNotice' }));
 vi.mock('@/components/Field', () => ({ Field: 'Field' }));
 vi.mock('@/components/GhostButton', () => ({ GhostButton: 'GhostButton' }));
@@ -125,6 +132,9 @@ beforeEach(() => {
   mocks.keys.error = undefined;
   mocks.keys.reload = vi.fn();
   mocks.setListeningProvider.mockReset();
+  mocks.removeSpeechKey.mockReset();
+  mocks.openURL.mockReset();
+  mocks.openURL.mockResolvedValue(undefined);
   mocks.haptic.mockReset();
 });
 
@@ -292,5 +302,63 @@ describe('races', () => {
     await flush();
     render();
     expect(selectedLabel(render())).toBe('xAI');
+  });
+});
+
+describe('use your own voice service', () => {
+  type Props = Record<string, unknown> & { label?: string; onPress?: () => void };
+  const byType = (tree: ReactElement, type: string) =>
+    elements(tree)
+      .filter((element) => element.type === type)
+      .map((element) => element.props as Props);
+
+  it('is titled like its row', () => {
+    expect(byType(render(), 'Screen')[0]?.title).toBe('Use your own voice service');
+  });
+
+  it('gives each provider a Where do I get a key? link to that provider', () => {
+    const links = byType(render(), 'TextButton').filter(
+      (props) => props.label === 'Where do I get a key?',
+    );
+    expect(links.map((link) => link.accessibilityLabel)).toEqual([
+      'Where do I get a Deepgram key?',
+      'Where do I get a Cartesia key?',
+      'Where do I get a xAI key?',
+    ]);
+    links.forEach((link) => (link.onPress as () => void)());
+    expect(mocks.openURL.mock.calls.map(([url]) => url)).toEqual([
+      'https://console.deepgram.com/',
+      'https://play.cartesia.ai/keys',
+      'https://console.x.ai/',
+    ]);
+  });
+
+  it('Remove asks in a sheet first, and only confirming removes the key', async () => {
+    mocks.removeSpeechKey.mockResolvedValue(undefined);
+    const remove = byType(render(), 'GhostButton').find((props) => props.label === 'Remove');
+    remove?.onPress?.();
+    let sheet = byType(render(), 'ConfirmSheet')[0];
+    expect(sheet.visible).toBe(true);
+    expect(mocks.removeSpeechKey).not.toHaveBeenCalled();
+    (sheet.onCancel as () => void)();
+    sheet = byType(render(), 'ConfirmSheet')[0]!;
+    expect(sheet.visible).toBe(false);
+    remove?.onPress?.();
+    (byType(render(), 'ConfirmSheet')[0].onConfirm as () => void)();
+    await flush();
+    expect(mocks.removeSpeechKey).toHaveBeenCalledWith('deepgram');
+    expect(byType(render(), 'ConfirmSheet')[0].visible).toBe(false);
+  });
+
+  it('a failed removal keeps the sheet open with the error, to try again', async () => {
+    mocks.removeSpeechKey.mockRejectedValue(new Error('offline'));
+    byType(render(), 'GhostButton')
+      .find((props) => props.label === 'Remove')
+      ?.onPress?.();
+    (byType(render(), 'ConfirmSheet')[0].onConfirm as () => void)();
+    await flush();
+    const sheet = byType(render(), 'ConfirmSheet')[0];
+    expect(sheet.visible).toBe(true);
+    expect(sheet.error).toBeDefined();
   });
 });

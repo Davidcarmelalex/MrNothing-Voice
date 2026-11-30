@@ -7,7 +7,7 @@ import { useAuth } from '../auth';
 import { startCall } from '../call/start';
 import { clearDemoFromFirstRun, FIRST_RUN_TOTAL } from '../onboarding/first-run';
 import { firstRunUser, rememberOnboardingSeen } from '../onboarding/state';
-import { TEST_RING_COPY, type TestRingState } from '../ring/test-ring';
+import { TEST_RING_COPY, testRingNotice } from '../ring/test-ring';
 import { useTestRing } from '../ring/use-test-ring';
 import { space, type, usePalette } from '@/theme/tokens';
 
@@ -25,20 +25,6 @@ export function readyActions(input: { callable: boolean }): {
   return input.callable
     ? { primary: 'call', quiet: ['test', 'done'] }
     : { primary: 'test', quiet: ['done'] };
-}
-
-export function testRingNotice(
-  state: TestRingState,
-): { text: string; tone: 'info' | 'warning' } | undefined {
-  switch (state.kind) {
-    case 'idle':
-    case 'sending':
-      return undefined;
-    case 'sent':
-      return { text: state.hint ? TEST_RING_COPY.hint : TEST_RING_COPY.sent, tone: 'info' };
-    case 'failed':
-      return { text: state.copy.message, tone: 'warning' };
-  }
 }
 
 /** Ready, Step 3 of 3 (spec 5.3): the first real action is a call, or a test ring. */

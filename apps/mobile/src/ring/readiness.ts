@@ -100,3 +100,10 @@ export function readinessRows(input: ReadinessInput): ReadinessRow[] {
 export function thingsToFix(rows: readonly ReadinessRow[]): number {
   return rows.filter((row) => !row.optional && !row.done).length;
 }
+
+/** The value of Settings > Ready to ring. */
+export function readyToRingValue(rows: readonly ReadinessRow[]): string {
+  const count = thingsToFix(rows);
+  if (count === 0) return 'All set';
+  return count === 1 ? '1 thing to fix' : `${count} things to fix`;
+}

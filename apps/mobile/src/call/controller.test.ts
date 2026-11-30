@@ -961,7 +961,7 @@ describe('CallController failures', () => {
       error: {
         code: 'SPEECH_KEY_REFUSED',
         retryable: false,
-        message: `Your ${provider} key was refused, so the call ended. Update it in Settings, Your own voice accounts.`,
+        message: `Your ${provider} key was refused, so the call ended. Update it in Settings, under Advanced.`,
       },
     });
   });

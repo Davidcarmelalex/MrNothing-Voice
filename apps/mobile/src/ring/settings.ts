@@ -293,3 +293,16 @@ export function createSaveQueue(options: {
     },
   };
 }
+
+/**
+ * Changing one end of quiet hours: the new form, or `invalid` when start and end would be the
+ * same time (a range of no time at all). An invalid range is never saved.
+ */
+export function withQuietTime(
+  form: RingSettingsForm,
+  field: 'start' | 'end',
+  value: string,
+): { ok: true; form: RingSettingsForm } | { ok: false; field: 'start' | 'end' } {
+  const next = { ...form, [field]: value };
+  return next.start === next.end ? { ok: false, field } : { ok: true, form: next };
+}
