@@ -32,7 +32,10 @@ vi.mock('react', async (importOriginal) => {
     },
   };
 });
-vi.mock('expo-constants', () => ({ default: { platform: {}, expoConfig: { version: '1.0.0' } } }));
+vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+vi.mock('expo-constants', () => ({
+  default: { platform: {}, expoConfig: { version: '1.0.0', android: { versionCode: 63 } } },
+}));
 vi.mock('expo-router', () => ({ router: { push: vi.fn() }, useFocusEffect: () => undefined }));
 vi.mock('@/api', () => ({}));
 vi.mock('@/components/ErrorNotice', () => ({ ErrorNotice: 'ErrorNotice' }));
@@ -77,6 +80,13 @@ const tap = (label: string) =>
 beforeEach(() => {
   mocks.state = [];
   mocks.openLegal.mockReset();
+});
+
+describe('AboutSection version row', () => {
+  it('shows the build number baked into the release build', () => {
+    const row = elements(render()).find((e) => e.props.label === 'Version and build');
+    expect((row?.props as { value?: string }).value).toBe('1.0.0 (63)');
+  });
 });
 
 describe('AboutSection legal link failures', () => {

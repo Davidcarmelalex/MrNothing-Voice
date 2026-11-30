@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 
 import type { ErrorCopy } from '@/api';
 import { ErrorNotice } from '@/components/ErrorNotice';
@@ -9,12 +10,14 @@ import { PRIVACY_POLICY_URL, TERMS_URL } from '@/privacy/policy-sections';
 
 import { rowDivider, type SettingsGroupSpec } from '../groups';
 import { openLegal } from '../open-legal';
-import { versionAndBuild } from '../version';
+import { buildNumber, versionAndBuild } from '../version';
 
-/** The running build: the version, plus the build number each platform reports at run time. */
+/** The running build: the version, plus this platform's build number. */
 function currentVersion(): string {
-  const platform = Constants.platform;
-  const build = platform?.ios?.buildNumber ?? platform?.android?.versionCode;
+  const build = buildNumber(Platform.OS, {
+    expoConfig: Constants.expoConfig,
+    platform: Constants.platform,
+  });
   return versionAndBuild(Constants.expoConfig?.version, build);
 }
 
