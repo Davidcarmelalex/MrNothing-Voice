@@ -57,6 +57,13 @@ it('uses the one cyan button for a non-destructive confirm', () => {
   expect(nodes.find((n) => n.type === 'PrimaryButton')!.props).toMatchObject({ label: 'Send' });
 });
 
+it('ignores a dismissal (backdrop, hardware Back) while busy', () => {
+  const sheet = ConfirmSheet({ ...base, busy: true }) as El;
+  const onClose = sheet.props.onClose as () => void;
+  onClose();
+  expect(base.onCancel).not.toHaveBeenCalled();
+});
+
 it('disables both buttons while busy', () => {
   const nodes = all((ConfirmSheet({ ...base, busy: true }) as El).props.children);
   expect(nodes.filter((n) => n.props.disabled === true)).toHaveLength(2);

@@ -26,6 +26,8 @@ export interface ConfirmSheetProps {
   onCancel: () => void;
 }
 
+const noop = () => undefined;
+
 /** Every "are you sure" in the app: the same sheet, the action first, Cancel under it. */
 export function ConfirmSheet({
   visible,
@@ -41,7 +43,7 @@ export function ConfirmSheet({
 }: ConfirmSheetProps) {
   const palette = usePalette();
   return (
-    <Sheet visible={visible} title={title} onClose={onCancel}>
+    <Sheet visible={visible} title={title} onClose={busy ? noop : onCancel}>
       <Text style={[type.body, { color: palette.textSecondary }]}>{message}</Text>
       {error !== undefined && <ErrorNotice error={error} />}
       <View testID="confirm-actions" style={styles.actions}>

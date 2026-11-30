@@ -202,8 +202,8 @@ export function connectionSummary(
 ): string {
   let state: string;
   if (!phoneOnline) state = PHONE_OFFLINE_LABEL;
-  else if (agent.connector_removed === true || agent.connector_online === false)
-    state = 'Computer offline';
+  else if (agent.connector_removed === true) state = 'Computer removed';
+  else if (agent.connector_online === false) state = 'Computer offline';
   else if (agent.status === 'failing') state = 'Needs attention';
   else if (agent.status === 'untested') state = 'Not tested';
   else {

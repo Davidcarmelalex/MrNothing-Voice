@@ -23,6 +23,7 @@ import { Avatar } from '@/components/Avatar';
 import { CallPill } from '@/components/CallPill';
 import { ComputerCallHint } from '@/components/ComputerCallHint';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
+import { Icon } from '@/components/Icon';
 import { ErrorNotice } from '@/components/ErrorNotice';
 import { OfflineHelp } from '@/components/OfflineHelp';
 import { PrivateChatsRow } from '@/components/PrivateChatsRow';
@@ -84,10 +85,15 @@ export default function AgentDetailScreen() {
   useReloadWhenOnline(phoneOnline, [detail]);
 
   function runDelete(agent: Agent) {
-    setDeleting(true);
     setDeleteError(undefined);
-    twringApi()
-      ?.deleteAgent(agent.id)
+    const api = twringApi();
+    if (api === undefined) {
+      setDeleteError(apiErrorCopy(new Error('not configured')));
+      return;
+    }
+    setDeleting(true);
+    api
+      .deleteAgent(agent.id)
       .then(
         () => {
           setDeleteVisible(false);
@@ -120,6 +126,7 @@ export default function AgentDetailScreen() {
   const editable = canEditAgent(agent);
   const offline = agent.connector_online === false || agent.connector_removed === true;
   const callDisabled = offline || !phoneOnline;
+  const needsFix = offline || agent.status === 'failing';
   const canStartNew = agent.protocol === 'cord-connector' || agent.protocol === 'openai-chat';
 
   const identity = (
@@ -154,7 +161,7 @@ export default function AgentDetailScreen() {
         {editable ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Edit ${agent.name}`}
+            accessibilityLabel={`Edit ${agent.name}, ${status.label}`}
             accessibilityHint="Change the name or photo"
             onPress={() => router.push({ pathname: '/agents/[id]/edit', params: { id: agent.id } })}
             style={({ pressed }) => [
@@ -164,6 +171,9 @@ export default function AgentDetailScreen() {
             ]}
           >
             {identity}
+            <View importantForAccessibility="no" accessibilityElementsHidden>
+              <Icon name="pencil" size={16} color={palette.textTertiary} />
+            </View>
           </Pressable>
         ) : (
           <View style={styles.identity}>{identity}</View>
@@ -232,6 +242,13 @@ export default function AgentDetailScreen() {
                 key={row.key}
                 accessibilityRole="button"
                 accessibilityLabel={`Call ${agent.name} again, ${row.accessibilityLabel}`}
+                accessibilityHint={
+                  callDisabled
+                    ? phoneOnline
+                      ? 'Not available while the computer is offline'
+                      : 'Not available without a network connection'
+                    : 'Starts a call'
+                }
                 accessibilityState={{ disabled: callDisabled }}
                 disabled={callDisabled}
                 onPress={() => callAgent(agent)}
@@ -244,9 +261,11 @@ export default function AgentDetailScreen() {
                   },
                 ]}
               >
-                <Text style={[type.caption, { color: palette.textSecondary }]}>{row.when}</Text>
+                <Text style={[type.caption, styles.historyText, { color: palette.textSecondary }]}>
+                  {row.when}
+                </Text>
                 <Text
-                  style={[type.caption, { color: palette.textTertiary }]}
+                  style={[type.caption, styles.historyText, { color: palette.textTertiary }]}
                 >{`${row.duration} · ${row.outcome}`}</Text>
               </Pressable>
             );
@@ -254,7 +273,7 @@ export default function AgentDetailScreen() {
         </SettingsGroup>
       )}
 
-      {!aiApp && (chats.available || canStartNew || editable) && (
+      {!aiApp && (chats.available || canStartNew) && (
         <SettingsGroup title="Chat">
           {chats.available && (
             <SettingsRow
@@ -295,6 +314,7 @@ export default function AgentDetailScreen() {
             <SettingsRow
               label="Start new conversation"
               accessibilityHint="Asks before starting fresh"
+              divider={chats.available || (editable && agent.protocol === 'cord-connector')}
               onPress={() => {
                 setNewError(undefined);
                 setNewVisible(true);
@@ -304,6 +324,7 @@ export default function AgentDetailScreen() {
           {editable && (
             <PrivateChatsRow
               inGroup
+              lastDivider={chats.available}
               agent={agent}
               isPrivate={chats.threads.some((t) => t.agent_id === agent.id && t.private === true)}
               ask={params.private === 'ask'}
@@ -329,7 +350,10 @@ export default function AgentDetailScreen() {
         <SettingsRow
           label="Connection"
           value={connectionSummary(agent, now, phoneOnline)}
-          accessibilityHint="Shows how Twring reaches this agent"
+          accessibilityLabel={`Connection, ${connectionSummary(agent, now, phoneOnline).replace(' · ', ', ')}`}
+          accessibilityHint={
+            needsFix ? 'Opens the fix for this agent' : 'Shows how Twring reaches this agent'
+          }
           layout="stacked"
           divider={editable}
           onPress={() =>
@@ -368,10 +392,15 @@ export default function AgentDetailScreen() {
         error={clearError}
         onCancel={() => setClearVisible(false)}
         onConfirm={() => {
-          setClearing(true);
           setClearError(undefined);
-          void twringApi()
-            ?.clearChat(agent.id)
+          const api = twringApi();
+          if (api === undefined) {
+            setClearError(apiErrorCopy(new Error('not configured')));
+            return;
+          }
+          setClearing(true);
+          void api
+            .clearChat(agent.id)
             .then(
               () => {
                 setClearVisible(false);
@@ -443,8 +472,11 @@ const styles = StyleSheet.create({
   identityText: { flex: 1, gap: space.xs },
   reach: { gap: space.sm },
   note: { paddingHorizontal: 14, paddingVertical: space.sm },
+  historyText: { flexShrink: 1 },
   history: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
     justifyContent: 'space-between',
     alignItems: 'center',
     minHeight: 48,

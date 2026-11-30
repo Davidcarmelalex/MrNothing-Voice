@@ -30,6 +30,7 @@ export function PrivateChatsRow({
   isPrivate,
   ask,
   inGroup = false,
+  lastDivider = false,
   onTurnedOn,
 }: {
   agent: Pick<Agent, 'id' | 'name' | 'protocol' | 'endpoint_url'>;
@@ -38,6 +39,8 @@ export function PrivateChatsRow({
   ask: boolean;
   /** Rows only, for a group the caller already draws (the agent page's Chat group). */
   inGroup?: boolean;
+  /** With `inGroup`: whether a row follows these in the group, so the last one draws a divider. */
+  lastDivider?: boolean;
   onTurnedOn: () => void;
 }) {
   const palette = usePalette();
@@ -118,7 +121,7 @@ export function PrivateChatsRow({
       <SettingsRow
         label="Devices"
         accessibilityHint="Shows the phones and computers that can read private chats"
-        divider={inGroup}
+        divider={inGroup && lastDivider}
         onPress={() => router.push('/private/devices')}
       />
       <Sheet

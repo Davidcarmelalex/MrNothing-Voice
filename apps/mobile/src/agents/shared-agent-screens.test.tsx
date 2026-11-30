@@ -21,6 +21,11 @@ const mocks = vi.hoisted(() => {
     resource,
     phoneOnline: true,
     exporter: {},
+    chatsAvailable: true,
+    api: undefined,
+    forgetAgent: vi.fn(),
+    forgetChat: vi.fn(),
+    goBack: vi.fn(),
   };
 });
 
@@ -55,7 +60,10 @@ vi.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'a1' }),
   useFocusEffect: () => undefined,
 }));
-vi.mock('expo-haptics', () => ({}));
+vi.mock('expo-haptics', () => ({
+  notificationAsync: () => Promise.resolve(),
+  NotificationFeedbackType: { Error: 'error' },
+}));
 vi.mock('expo-file-system', () => ({ File: class {} }));
 vi.mock('expo-image-manipulator', () => ({}));
 vi.mock('expo-image-picker', () => ({}));
@@ -102,7 +110,10 @@ vi.mock('@/net/usePhoneOnline', () => ({
   usePhoneOnline: () => mocks.phoneOnline,
 }));
 vi.mock('@/agents/shared', () => import('./shared'));
-vi.mock('@/api', () => ({ apiErrorCopy: () => ({}), twringApi: () => undefined }));
+vi.mock('@/api', () => ({
+  apiErrorCopy: () => ({ message: 'copy' }),
+  twringApi: () => mocks.api,
+}));
 vi.mock('@/language/language', () => import('../language/language'));
 vi.mock('@/language/store', () => ({ useSpeakerLanguage: () => 'en' }));
 vi.mock('@/call/call-agent', () => ({ callAgent: vi.fn() }));
@@ -116,8 +127,8 @@ vi.mock('@/platform/voice-preview', () => ({
   voicePreview: {},
 }));
 vi.mock('@/threads/chats', () => ({
-  chatController: () => undefined,
-  useChatList: () => ({ available: true, threads: [], refresh: () => undefined }),
+  chatController: () => ({ forgetAgent: mocks.forgetAgent, forgetChat: mocks.forgetChat }),
+  useChatList: () => ({ available: mocks.chatsAvailable, threads: [], refresh: () => undefined }),
 }));
 vi.mock('@/threads/useChatExport', () => ({
   useChatExport: () => ({ start: () => undefined, cancel: () => undefined, ...mocks.exporter }),
@@ -153,7 +164,7 @@ vi.mock('@/components/SettingsGroup', () => ({
   SettingsGroup: 'SettingsGroup',
   SettingsRow: 'SettingsRow',
 }));
-vi.mock('@/components/Screen', () => ({ Screen: 'Screen', goBack: () => undefined }));
+vi.mock('@/components/Screen', () => ({ Screen: 'Screen', goBack: () => void mocks.goBack() }));
 vi.mock('@/components/OfflineHelp', () => ({ OfflineHelp: 'OfflineHelp' }));
 vi.mock('@/components/PrivateChatsRow', () => ({ PrivateChatsRow: 'PrivateChatsRow' }));
 
@@ -171,8 +182,12 @@ type Props = {
   headerRight?: ReactNode;
   onPress?: () => void;
   title?: string;
+  accessibilityHint?: string;
   value?: string;
   confirmLabel?: string;
+  busy?: boolean;
+  error?: unknown;
+  onConfirm?: () => void;
 };
 function elements(node: ReactNode): ReactElement<Props>[] {
   if (!isValidElement(node)) return [];
@@ -223,6 +238,11 @@ function groupTitles(tree: ReactElement): string[] {
 
 beforeEach(() => {
   mocks.exporter = {};
+  mocks.chatsAvailable = true;
+  mocks.api = undefined;
+  mocks.forgetAgent.mockClear();
+  mocks.forgetChat.mockClear();
+  mocks.goBack.mockClear();
   mocks.state = [];
   mocks.resource.data = undefined;
   mocks.phoneOnline = true;
@@ -238,7 +258,7 @@ describe('agent detail screen', () => {
     const out = names((await screen('index'))());
     expect(out).toEqual(
       expect.arrayContaining([
-        'Edit Home agent',
+        'Edit Home agent, Online',
         'Voice',
         'Words to recognise',
         'Connection',
@@ -309,7 +329,7 @@ describe('agent detail screen', () => {
     detail({ shared: true });
     const tree = (await screen('index'))();
     expect(everything(tree)).toContain(SHARED_AGENT_NOTE);
-    expect(names(tree)).toContain('Edit Home agent');
+    expect(names(tree)).toContain('Edit Home agent, Online');
   });
 
   it('orders the groups: voice and words, calls, chat, connection with Delete last', async () => {
@@ -318,7 +338,11 @@ describe('agent detail screen', () => {
     expect(groupTitles(tree)).toEqual(['Voice and words', 'Calls', 'Chat', 'Connection']);
     const group = (title: string) =>
       elements(tree).find((e) => e.type === 'SettingsGroup' && e.props.title === title)!;
-    expect(names(group('Connection'))).toEqual(['Connection', 'Delete agent']);
+    expect(
+      elements(group('Connection')).flatMap(
+        (e) => e.props.label ?? e.props.accessibilityLabel ?? [],
+      ),
+    ).toEqual(['Connection', 'Delete agent']);
     expect(names(group('Chat')).at(-1)).toBe('Clear chat');
   });
 
@@ -339,7 +363,7 @@ describe('agent detail screen', () => {
   it('the identity opens Edit for an editable agent and Call stays outside it', async () => {
     detail({});
     const tree = elements((await screen('index'))());
-    const edit = tree.find((e) => e.props.accessibilityLabel === 'Edit Home agent')!;
+    const edit = tree.find((e) => e.props.accessibilityLabel === 'Edit Home agent, Online')!;
     expect(elements(edit).map((e) => e.type)).not.toContain('CallPill');
     edit.props.onPress?.();
     expect(router.push).toHaveBeenCalledWith({
@@ -397,6 +421,110 @@ describe('agent detail screen', () => {
     const at = kids.findIndex((e) => e.props.label === 'Export chat');
     expect(at).toBeGreaterThan(-1);
     expect(kids[at + 1]?.type).toBe('ErrorNotice');
+  });
+
+  const sheet = async (confirmLabel: string, run?: () => void) => {
+    const render = await screen('index');
+    const find = () =>
+      elements(render()).find(
+        (e) => e.type === 'ConfirmSheet' && e.props.confirmLabel === confirmLabel,
+      )!;
+    run?.();
+    return { render, find };
+  };
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('Clear chat: calls clearChat and closes on success', async () => {
+    detail({});
+    mocks.api = { clearChat: vi.fn().mockResolvedValue(undefined) };
+    const { find } = await sheet('Clear chat');
+    find().props.onConfirm?.();
+    await flush();
+    expect((mocks.api as { clearChat: unknown }).clearChat).toHaveBeenCalledWith('a1');
+    expect(mocks.forgetChat).toHaveBeenCalledWith('a1');
+  });
+
+  it('Clear chat: a rejection keeps the sheet and shows the error, not busy', async () => {
+    detail({});
+    mocks.api = { clearChat: vi.fn().mockRejectedValue(new Error('no')) };
+    const { find } = await sheet('Clear chat');
+    find().props.onConfirm?.();
+    await flush();
+    expect(mocks.forgetChat).not.toHaveBeenCalled();
+    mocks.cursor = 0;
+    const after = (await screen('index'))();
+    const s = elements(after).find((e) => e.props.confirmLabel === 'Clear chat')!;
+    expect(s.props.error).toEqual({ message: 'copy' });
+    expect(s.props.busy).toBe(false);
+  });
+
+  it('Delete: deletes, forgets the agent and goes back; a rejection shows the error', async () => {
+    detail({});
+    const deleteAgent = vi.fn().mockResolvedValue(undefined);
+    mocks.api = { deleteAgent };
+    const { find } = await sheet('Delete');
+    find().props.onConfirm?.();
+    await flush();
+    expect(deleteAgent).toHaveBeenCalledWith('a1');
+    expect(mocks.forgetAgent).toHaveBeenCalledWith('a1');
+    expect(mocks.goBack).toHaveBeenCalled();
+
+    mocks.state = [];
+    mocks.goBack.mockClear();
+    mocks.api = { deleteAgent: vi.fn().mockRejectedValue(new Error('no')) };
+    find().props.onConfirm?.();
+    await flush();
+    mocks.cursor = 0;
+    const s = elements((await screen('index'))()).find((e) => e.props.confirmLabel === 'Delete')!;
+    expect(mocks.goBack).not.toHaveBeenCalled();
+    expect(s.props.error).toEqual({ message: 'copy' });
+    expect(s.props.busy).toBe(false);
+  });
+
+  it('with no api, Delete and Clear chat show an error and never stay busy', async () => {
+    detail({});
+    const { find } = await sheet('Delete');
+    find().props.onConfirm?.();
+    mocks.cursor = 0;
+    const s = elements((await screen('index'))()).find((e) => e.props.confirmLabel === 'Delete')!;
+    expect(s.props.busy).toBe(false);
+    expect(s.props.error).toEqual({ message: 'copy' });
+  });
+
+  it('Start new conversation: calls newConversation; a rejection shows the error', async () => {
+    detail({});
+    const newConversation = vi.fn().mockRejectedValue(new Error('no'));
+    mocks.api = { newConversation };
+    const { find } = await sheet('Start new conversation');
+    find().props.onConfirm?.();
+    await flush();
+    expect(newConversation).toHaveBeenCalledWith('a1');
+    mocks.cursor = 0;
+    const s = elements((await screen('index'))()).find(
+      (e) => e.props.confirmLabel === 'Start new conversation',
+    )!;
+    expect(s.props.error).toEqual({ message: 'copy' });
+    expect(s.props.busy).toBe(false);
+  });
+
+  it('shows no empty Chat group for an editable agent without chats', async () => {
+    detail({ protocol: 'cord-rest' });
+    mocks.chatsAvailable = false;
+    expect(groupTitles((await screen('index'))())).not.toContain('Chat');
+  });
+
+  it('the identity label includes the status and the past-call rows carry hints', async () => {
+    mocks.resource.data = {
+      agent,
+      calls: [{ call_id: 'c0', agent_id: 'a1' }],
+      voiceLabel: 'Aria',
+    };
+    const tree = elements((await screen('index'))());
+    expect(tree.some((e) => e.props.accessibilityLabel === 'Edit Home agent, Online')).toBe(true);
+    expect(
+      tree.find((e) => e.props.accessibilityLabel?.startsWith('Call Home agent again'))?.props
+        .accessibilityHint,
+    ).toBe('Starts a call');
   });
 
   it('confirms Clear, Delete and Start new with ConfirmSheet, never an Alert', async () => {

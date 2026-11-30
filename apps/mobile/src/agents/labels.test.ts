@@ -176,6 +176,16 @@ describe('connectionSummary', () => {
     ).toBe('Web service · Ready, tested Nov 20');
   });
 
+  it('says removed, not offline, for a removed computer', () => {
+    expect(
+      connectionSummary(
+        { protocol: 'cord-connector', status: 'ready', connector_removed: true },
+        now,
+        true,
+      ),
+    ).toBe('On your computer · Computer removed');
+  });
+
   it('covers offline, attention, untested and the AI app kind', () => {
     expect(
       connectionSummary(
