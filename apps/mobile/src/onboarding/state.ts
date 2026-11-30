@@ -1,5 +1,7 @@
 import type { AuthState } from '../auth';
+import { systemTimers, type Timers } from '../call/timers';
 import { secureStore } from '../platform/secure-store';
+import { FIRST_RUN_DECISION_CAP_MS, within } from '../startup/root-gate';
 
 const SEEN_KEY = 'twring.onboarding_seen';
 
@@ -142,15 +144,26 @@ export const FIRST_RUN_LIST_TIMEOUT_MS = 1_500;
  * Where a signed-in member lands, decided at the root before the app is drawn (spec 5.3), so a new
  * person goes straight to first run and never sees Agents first. A saved list with agents decides
  * at once; no server, a failed list or a slow one opens Agents, which shows its own empty state or
- * error. First run opens at most once per app run.
+ * error. The whole decision is capped, so a stuck read can never hold the app. The root decides
+ * once per account entry, so first run is not limited per app run here.
  */
-export async function decideFirstRunRoute(input: {
+export function decideFirstRunRoute(input: {
   userId: string;
   loadSaved: () => Promise<readonly unknown[] | undefined>;
   listAgents: ((signal: AbortSignal) => Promise<readonly unknown[]>) | undefined;
   signal: AbortSignal;
   timeoutMs?: number;
+  capMs?: number;
+  timers?: Timers;
 }): Promise<'onboarding' | 'agents'> {
+  const timers = input.timers ?? systemTimers;
+  return within(decide(input, timers), input.capMs ?? FIRST_RUN_DECISION_CAP_MS, 'agents', timers);
+}
+
+async function decide(
+  input: Parameters<typeof decideFirstRunRoute>[0],
+  timers: Timers,
+): Promise<'onboarding' | 'agents'> {
   const seenAlready = seenInProcess(input.userId) || (await loadOnboardingSeen(input.userId));
   if (seenAlready || input.signal.aborted) return 'agents';
   const saved = await input.loadSaved().catch(() => undefined);
@@ -163,36 +176,35 @@ export async function decideFirstRunRoute(input: {
   const controller = new AbortController();
   const abort = () => controller.abort();
   input.signal.addEventListener('abort', abort);
-  const timer = setTimeout(abort, input.timeoutMs ?? FIRST_RUN_LIST_TIMEOUT_MS);
+  const cancel = timers.setTimeout(abort, input.timeoutMs ?? FIRST_RUN_LIST_TIMEOUT_MS);
   let agentCount: number;
   try {
     agentCount = (await listAgents(controller.signal)).length;
   } catch {
     return 'agents';
   } finally {
-    clearTimeout(timer);
+    cancel();
     input.signal.removeEventListener('abort', abort);
   }
   if (controller.signal.aborted) return 'agents';
-  const decision = firstRunDecision({
-    agentCount,
-    stale: false,
-    seen: false,
-    shownThisRun: firstRunShownThisRun(),
-  });
+  const decision = firstRunDecision({ agentCount, stale: false, seen: false, shownThisRun: false });
   if (decision === 'skip-and-remember') rememberOnboardingSeen(input.userId);
-  if (decision !== 'show') return 'agents';
-  noteFirstRunShown();
-  return 'onboarding';
+  return decision === 'show' ? 'onboarding' : 'agents';
 }
+
+/** If onboarding has not laid out by then, the cover over the app lifts anyway. */
+export const FIRST_RUN_OPENING_CAP_MS = 3_000;
 
 /** The account the app is opening straight into first run for, until onboarding has laid out. */
 let opening: string | undefined;
 const openingListeners = new Set<() => void>();
 
-export function openFirstRun(userId: string): void {
+export function openFirstRun(userId: string, timers: Timers = systemTimers): void {
   opening = userId;
   openingListeners.forEach((listener) => listener());
+  timers.setTimeout(() => {
+    if (opening === userId) firstRunOpened();
+  }, FIRST_RUN_OPENING_CAP_MS);
 }
 
 /** Onboarding has laid out: the redirect and any cover over it are done. */

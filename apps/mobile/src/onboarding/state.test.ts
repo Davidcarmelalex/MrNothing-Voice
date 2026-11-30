@@ -16,7 +16,8 @@ vi.mock('../platform/secure-store', () => ({ secureStore: store }));
 import {
   decideFirstRunRoute,
   firstRunDecision,
-  firstRunShownThisRun,
+  firstRunOpening,
+  openFirstRun,
   firstRunUser,
   loadOnboardingSeen,
   onboardingWritesSettled,
@@ -172,15 +173,53 @@ describe('first run is decided at the root', () => {
   const signal = () => new AbortController().signal;
   const none = () => Promise.resolve(undefined);
 
-  it('a new person with no agents goes to first run, once per app run', async () => {
+  it('a new person with no agents goes to first run', async () => {
     const listAgents = vi.fn(() => Promise.resolve([]));
     expect(
       await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
     ).toBe('onboarding');
-    expect(firstRunShownThisRun()).toBe(true);
+  });
+
+  it('another account on the same phone gets its own first run', async () => {
+    const listAgents = () => Promise.resolve([]);
+    await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() });
     expect(
-      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
-    ).toBe('agents');
+      await decideFirstRunRoute({ userId: 'u2', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('onboarding');
+  });
+
+  it('a decision stuck on a read gives Agents at the overall cap', async () => {
+    let fire: (() => void) | undefined;
+    const timers = {
+      now: () => 0,
+      setTimeout: (run: () => void) => {
+        fire ??= run;
+        return () => undefined;
+      },
+    };
+    const result = decideFirstRunRoute({
+      userId: 'u1',
+      loadSaved: () => new Promise<undefined>(() => undefined),
+      listAgents: undefined,
+      signal: signal(),
+      timers,
+    });
+    fire?.();
+    expect(await result).toBe('agents');
+  });
+
+  it('the first run cover lifts after the cap if onboarding never lays out', () => {
+    let fire: (() => void) | undefined;
+    openFirstRun('u1', {
+      now: () => 0,
+      setTimeout: (run) => {
+        fire = run;
+        return () => undefined;
+      },
+    });
+    expect(firstRunOpening()).toBe('u1');
+    fire?.();
+    expect(firstRunOpening()).toBeUndefined();
   });
 
   it('an account already done with first run opens Agents without loading the list', async () => {
@@ -206,7 +245,6 @@ describe('first run is decided at the root', () => {
     expect(
       await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
     ).toBe('agents');
-    expect(firstRunShownThisRun()).toBe(false);
   });
 
   it('a list slower than the timeout opens Agents', async () => {
@@ -242,6 +280,5 @@ describe('first run is decided at the root', () => {
         signal: signal(),
       }),
     ).toBe('agents');
-    expect(firstRunShownThisRun()).toBe(false);
   });
 });

@@ -165,6 +165,29 @@ export async function sendQueuedDeclines(): Promise<void> {
   );
 }
 
+/**
+ * Ring screens opened before the root navigator has mounted (a ring or notification that started
+ * the app) wait here and open once it is ready: expo-router throws on an earlier push.
+ */
+let navigatorReady = false;
+const queuedRoutes: Array<() => void> = [];
+
+function navigate(go: () => void): void {
+  if (navigatorReady) go();
+  else queuedRoutes.push(go);
+}
+
+/** The root layout's navigator has mounted (true) or gone (false). */
+export function setRingNavigatorReady(ready: boolean): void {
+  navigatorReady = ready;
+  if (ready) queuedRoutes.splice(0).forEach((go) => go());
+}
+
+/** A ring screen is waiting for the navigator: the app opens on it, never on first run. */
+export function ringRouteQueued(): boolean {
+  return queuedRoutes.length > 0;
+}
+
 /** The invite whose incoming-call screen is showing, so a repeat push does not stack another. */
 let showing: string | undefined;
 export function setShowingInvite(inviteId: string | undefined): void {
@@ -190,17 +213,25 @@ export function showIncoming(push: Pick<RingPush, 'invite_id'> & Partial<RingPus
     })
   )
     return;
-  showing = push.invite_id;
-  router.push({
-    pathname: '/incoming/[inviteId]',
-    params: {
-      inviteId: push.invite_id,
-      ...(push.agent_id !== undefined && { agentId: push.agent_id }),
-      ...(push.agent_name !== undefined && { agentName: push.agent_name }),
-      ...(push.reason !== undefined && { reason: push.reason }),
-      ...(push.expires_at !== undefined && { expiresAt: push.expires_at }),
-      ...(push.server_time !== undefined && { serverTime: push.server_time }),
-    },
+  const inviteId = push.invite_id;
+  // Held while queued, so a repeat push does not queue a second screen; a failed push frees it.
+  showing = inviteId;
+  navigate(() => {
+    try {
+      router.push({
+        pathname: '/incoming/[inviteId]',
+        params: {
+          inviteId: push.invite_id,
+          ...(push.agent_id !== undefined && { agentId: push.agent_id }),
+          ...(push.agent_name !== undefined && { agentName: push.agent_name }),
+          ...(push.reason !== undefined && { reason: push.reason }),
+          ...(push.expires_at !== undefined && { expiresAt: push.expires_at }),
+          ...(push.server_time !== undefined && { serverTime: push.server_time }),
+        },
+      });
+    } catch {
+      if (showing === inviteId) showing = undefined;
+    }
   });
 }
 
@@ -210,14 +241,14 @@ const systemAnswering = new Set<string>();
 let routeWhenActive: AnsweredRoute | undefined;
 
 function showWhenActive(route: AnsweredRoute): void {
-  if (AppState.currentState === 'active') router.push(route);
+  if (AppState.currentState === 'active') navigate(() => router.push(route));
   else routeWhenActive = route;
 }
 
 function showRouteWhenActive(): void {
   const route = routeWhenActive;
   routeWhenActive = undefined;
-  if (route !== undefined) router.push(route);
+  if (route !== undefined) navigate(() => router.push(route));
 }
 
 function systemAnswerDeps(): SystemAnswerDeps {
@@ -269,7 +300,7 @@ function takeOpenedNotification(): void {
       secrets: (serverId) => profileStore.secrets(serverId),
       now: () => Date.now(),
     }).then((route) => {
-      if (route !== undefined) router.push(route);
+      if (route !== undefined) navigate(() => router.push(route));
     });
     return;
   }
@@ -282,7 +313,7 @@ function takeOpenedNotification(): void {
         ? undefined
         : null;
   const route = openedNotificationRoute(data, account);
-  if (route !== undefined) router.push(route);
+  if (route !== undefined) navigate(() => router.push(route));
 }
 
 /** iOS: hang-up and mute on the system call screen drive the app's call, and back. */

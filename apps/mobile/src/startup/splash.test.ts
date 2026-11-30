@@ -17,8 +17,10 @@ describe('createSplashHandoff', () => {
 
   it('hides once with a straight cut, and a second ready does nothing', () => {
     const { h, hide, setOptions, calls } = handoff();
+    expect(h.hidden()).toBe(false);
     h.ready();
     h.ready();
+    expect(h.hidden()).toBe(true);
     expect(hide).toHaveBeenCalledTimes(1);
     expect(setOptions).toHaveBeenCalledTimes(1);
     expect(setOptions).toHaveBeenCalledWith({ duration: 0, fade: false });

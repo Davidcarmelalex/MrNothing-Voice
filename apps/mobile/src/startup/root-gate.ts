@@ -1,3 +1,5 @@
+import type { Timers } from '@/call/timers';
+
 /** What the root draws while it waits, and when the app may mount (spec 5.1, 5.3). */
 export type RootRender = 'nothing' | 'startup-wait' | 'app';
 
@@ -15,6 +17,8 @@ export function rootGate(input: {
   firstRunDecided: boolean;
   deepLink: boolean;
   slow: boolean;
+  /** The native splash is still on screen, covering whatever the root draws. */
+  splashUp: boolean;
   redesign: boolean;
 }): RootRender {
   const firstRunPending = input.member && !input.deepLink && !input.firstRunDecided;
@@ -25,7 +29,8 @@ export function rootGate(input: {
     !input.linkKnown ||
     firstRunPending;
   if (!waiting) return 'app';
-  return input.slow && input.redesign ? 'startup-wait' : 'nothing';
+  // Once the native splash is gone (a sign-in mid-run), a wait must never show a blank window.
+  return input.redesign && (input.slow || !input.splashUp) ? 'startup-wait' : 'nothing';
 }
 
 /** The app was opened into a screen other than the start, such as twring://incoming/abc. */
@@ -41,4 +46,26 @@ export function isDeepLink(url: string | null | undefined): boolean {
   path = path.replace(/^\/+|\/+$/g, '');
   // Development builds open through the dev client's own link.
   return path !== '' && !path.startsWith('expo-development-client');
+}
+
+/** The first run decision, the seen and saved reads and the network together, is capped at this. */
+export const FIRST_RUN_DECISION_CAP_MS = 3_000;
+/** Reading the link the app was opened with is capped at this; past it there is no link. */
+export const OPENING_LINK_CAP_MS = 500;
+
+/** `work`, or `fallback` once `ms` have passed; a rejection also gives `fallback`. */
+export function within<T>(work: Promise<T>, ms: number, fallback: T, timers: Timers): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const cancel = timers.setTimeout(() => resolve(fallback), ms);
+    work.then(
+      (value) => {
+        cancel();
+        resolve(value);
+      },
+      () => {
+        cancel();
+        resolve(fallback);
+      },
+    );
+  });
 }

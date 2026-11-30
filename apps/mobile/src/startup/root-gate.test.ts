@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { isDeepLink, rootGate } from './root-gate';
+import type { Timers } from '../call/timers';
+import { isDeepLink, rootGate, within } from './root-gate';
 
 const base = {
   loading: false,
@@ -11,6 +12,7 @@ const base = {
   firstRunDecided: true,
   deepLink: false,
   slow: false,
+  splashUp: true,
   redesign: true,
 };
 
@@ -64,5 +66,39 @@ describe('isDeepLink', () => {
     expect(isDeepLink('twring:///call?x=1')).toBe(true);
     expect(isDeepLink('https://twring.com/pair?c=1')).toBe(true);
     expect(isDeepLink('https://twring.com/')).toBe(false);
+  });
+});
+
+describe('sign-in mid-run, after the native splash has gone', () => {
+  it('shows StartupWait at once instead of a blank window', () => {
+    expect(rootGate({ ...base, firstRunDecided: false, splashUp: false })).toBe('startup-wait');
+    expect(rootGate({ ...base, firstRunDecided: false, splashUp: true })).toBe('nothing');
+  });
+});
+
+describe('within', () => {
+  function manualTimers() {
+    const pending: Array<() => void> = [];
+    const timers: Timers = {
+      now: () => 0,
+      setTimeout: (run) => {
+        pending.push(run);
+        return () => pending.splice(pending.indexOf(run), 1);
+      },
+    };
+    return { timers, fire: () => pending.splice(0).forEach((run) => run()) };
+  }
+
+  it('gives the fallback when the work never settles', async () => {
+    const { timers, fire } = manualTimers();
+    const result = within(new Promise<string>(() => undefined), 3000, 'agents', timers);
+    fire();
+    expect(await result).toBe('agents');
+  });
+
+  it('gives the fallback when the work fails, and the value when it is in time', async () => {
+    const { timers } = manualTimers();
+    expect(await within(Promise.reject(new Error('x')), 1, 'agents', timers)).toBe('agents');
+    expect(await within(Promise.resolve('onboarding'), 1, 'agents', timers)).toBe('onboarding');
   });
 });

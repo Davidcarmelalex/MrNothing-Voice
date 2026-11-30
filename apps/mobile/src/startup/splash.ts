@@ -12,6 +12,8 @@ export interface SplashOptions {
 export interface SplashHandoff {
   /** The first real screen has laid out. Hides the splash the first time; later calls do nothing. */
   ready(): void;
+  /** The native splash has been handed off (or the safety cap fired). */
+  hidden(): boolean;
 }
 
 /**
@@ -31,6 +33,7 @@ export function createSplashHandoff(deps: {
       deps.setOptions(SPLASH_EXIT);
       deps.hide();
     },
+    hidden: () => done,
   };
 }
 

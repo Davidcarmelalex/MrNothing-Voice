@@ -11,6 +11,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { useAuth } from '@/auth';
 import { agentCache } from '@/agents/agent-cache';
+import { systemTimers } from '@/call/timers';
 import { checkAccess, useAccess, useAccessIdentity } from '@/access/store';
 import { twringApi } from '@/api';
 import { StartupWait } from '@/components/StartupWait';
@@ -21,6 +22,7 @@ import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
 import {
   decideFirstRunRoute,
+  firstRunOpened,
   firstRunOpening,
   firstRunUser,
   openFirstRun,
@@ -29,10 +31,15 @@ import {
 import { callBackgroundService } from '@/platform/call-service';
 import { useShortcutRouting } from '@/platform/shortcut-routing';
 import { claimShortcutsOwner, clearShortcutsOnAccountChange } from '@/platform/shortcuts';
-import { ringState, useRingCoordinator } from '@/ring/service';
+import {
+  ringRouteQueued,
+  ringState,
+  setRingNavigatorReady,
+  useRingCoordinator,
+} from '@/ring/service';
 import { watchServerIdentity } from '@/servers/switching';
 import { appSplash } from '@/startup/app-splash';
-import { isDeepLink, rootGate } from '@/startup/root-gate';
+import { isDeepLink, OPENING_LINK_CAP_MS, rootGate, within } from '@/startup/root-gate';
 import { FONT_ASSETS } from '@/theme/fonts';
 import { callPalette } from '@/theme/tokens';
 
@@ -70,6 +77,15 @@ function ShortcutRouting() {
   return null;
 }
 
+/** After the Stack in the tree: ring screens queued at a cold start open once it has mounted. */
+function RingNavigatorReady() {
+  useEffect(() => {
+    setRingNavigatorReady(true);
+    return () => setRingNavigatorReady(false);
+  }, []);
+  return null;
+}
+
 function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
   const [fontsTimedOut, setFontsTimedOut] = useState(false);
@@ -90,11 +106,10 @@ function RootLayout() {
   const [opened, setOpened] = useState<{ deepLink: boolean } | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    void Linking.getInitialURL()
-      .catch(() => null)
-      .then((url) => {
-        if (live) setOpened({ deepLink: isDeepLink(url) });
-      });
+    // Capped: past it there is no link, so a slow read never holds the app.
+    void within(Linking.getInitialURL(), OPENING_LINK_CAP_MS, null, systemTimers).then((url) => {
+      if (live) setOpened({ deepLink: isDeepLink(url) });
+    });
     return () => {
       live = false;
     };
@@ -111,8 +126,10 @@ function RootLayout() {
   useEffect(() => {
     if (firstRunFor === undefined || decidedFor === firstRunFor || opened === undefined) return;
     const controller = new AbortController();
-    // A screen link opens that screen; first run waits for the next open.
-    const decided = deepLink
+    // A screen link, or a ring or notification waiting to open its screen, opens that screen;
+    // first run waits for the next open.
+    const opensScreen = deepLink || ringRouteQueued();
+    const decided = opensScreen
       ? Promise.resolve('agents' as const)
       : decideFirstRunRoute({
           userId: firstRunFor,
@@ -120,14 +137,22 @@ function RootLayout() {
           listAgents: twringApi()?.listAgents.bind(twringApi()),
           signal: controller.signal,
         });
-    void decided.then((route) => {
-      if (controller.signal.aborted) return;
-      if (deepLink) setLinkUsed(true);
-      if (route === 'onboarding') openFirstRun(firstRunFor);
-      setDecidedFor(firstRunFor);
-    });
+    void decided
+      .catch(() => 'agents' as const)
+      .then((route) => {
+        if (controller.signal.aborted) return;
+        if (deepLink) setLinkUsed(true);
+        if (route === 'onboarding') openFirstRun(firstRunFor);
+        setDecidedFor(firstRunFor);
+      });
     return () => controller.abort();
   }, [firstRunFor, decidedFor, opened, deepLink]);
+
+  // A cover opened for another account (or none now) lifts at once.
+  useEffect(() => {
+    const open = firstRunOpening();
+    if (open !== undefined && open !== firstRunFor) firstRunOpened();
+  }, [firstRunFor]);
 
   const gateInput = {
     loading,
@@ -137,6 +162,7 @@ function RootLayout() {
     member,
     firstRunDecided: decidedFor === firstRunFor,
     deepLink,
+    splashUp: !appSplash.hidden(),
     redesign: REDESIGN,
   };
   const waiting = rootGate({ ...gateInput, slow: false }) !== 'app';
@@ -275,6 +301,7 @@ function RootLayout() {
               <Stack.Screen name="pair" />
               <Stack.Screen name="privacy" />
             </Stack>
+            <RingNavigatorReady />
             {/* Until first run has laid out, the splash picture stays over the app. */}
             {REDESIGN && opening !== undefined && (
               <View style={StyleSheet.absoluteFill}>
