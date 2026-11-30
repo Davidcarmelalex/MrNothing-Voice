@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { devUserResolver, type UserResolver } from '../auth';
 import type { DailyLimits } from '../calls/daily-limits';
+import { toSafeError } from '../redact';
 import { FixedWindowLimiter, rateKey } from '../rate-limit';
 
 export interface UsageRoutesOptions {
@@ -36,7 +37,17 @@ export function registerUsageRoutes(app: FastifyInstance, options: UsageRoutesOp
     const usage = await options.dailyLimits.usage(userId);
     const line = options.demoLine;
     if (line === undefined) return usage;
-    const demo = await line.limits.usage(userId);
+    let demo: MeUsageResponse;
+    try {
+      demo = await line.limits.usage(userId);
+    } catch (error) {
+      // A broken demo counter must not hide the person's own usage: logged, block left out.
+      request.log.warn(
+        { event: 'demo_usage_unavailable', err: toSafeError(error) },
+        'demo count unavailable',
+      );
+      return usage;
+    }
     return {
       ...usage,
       demo: {

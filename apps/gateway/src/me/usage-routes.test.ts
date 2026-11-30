@@ -51,4 +51,11 @@ describe('GET /v1/me/usage demo block', () => {
     const body = await usage({ demoLine: { enabled: false, limits: limits(DEMO_CALLS_PER_DAY) } });
     expect(body.demo).toMatchObject({ enabled: false, calls_used: 0 });
   });
+
+  it('returns the normal usage without a demo block when the demo counter throws', async () => {
+    const broken = { usage: () => Promise.reject(new Error('disk')) };
+    const body = await usage({ demoLine: { enabled: true, limits: broken } });
+    expect(body.demo).toBeUndefined();
+    expect(body.calls_used).toBe(0);
+  });
 });
