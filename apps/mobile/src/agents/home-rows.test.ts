@@ -52,6 +52,14 @@ describe('homeRow', () => {
     expect(row.accessibilityLabel).toContain('AI app');
   });
 
+  it('keeps a chat preview on one line and lets a status take two', () => {
+    expect(homeRow(agent(), thread(), none, false, now).lineLines).toBe(1);
+    expect(homeRow(agent({ connector_online: false }), undefined, none, true, now).lineLines).toBe(
+      2,
+    );
+    expect(homeRow(agent(), thread(), new Set(['a']), false, now).lineLines).toBe(2);
+  });
+
   it('puts an unseen missed call over the preview in danger', () => {
     const row = homeRow(agent(), thread(), new Set(['a']), false, now);
     expect(row).toMatchObject({ line: 'Missed call', lineTone: 'danger', missed: true });

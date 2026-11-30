@@ -53,3 +53,11 @@ export function jumpOutcome(
   if (result === 'too_far' && !(chat.messages === 0 && chat.loadFailed)) return 'too_far';
   return 'failed';
 }
+
+/**
+ * What Try again does after a failed search jump. When the chat's first page never loaded, the
+ * jump has nothing to search in, so the page is loaded again first; otherwise the jump reruns.
+ */
+export function jumpRetry(chat: { messages: number; loadFailed: boolean }): 'reload' | 'jump' {
+  return chat.messages === 0 && chat.loadFailed ? 'reload' : 'jump';
+}

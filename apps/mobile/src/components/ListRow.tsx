@@ -20,6 +20,8 @@ interface Props {
   meta?: string;
   metaTone?: 'tertiary' | 'accent';
   line?: string;
+  /** Lines the status line may use; a chat preview stays on one, a status or next step takes two. */
+  lineLines?: 1 | 2;
   lineTone?: 'secondary' | 'accent' | 'danger' | 'working';
   line2?: string;
   badge?: number;
@@ -42,6 +44,7 @@ export function ListRow({
   meta,
   metaTone = 'tertiary',
   line,
+  lineLines = 1,
   lineTone = 'secondary',
   line2,
   badge,
@@ -90,7 +93,7 @@ export function ListRow({
         {(line !== undefined || showBadge) && (
           <View style={styles.line}>
             <Text
-              numberOfLines={2}
+              numberOfLines={lineLines}
               style={[styles.sub, { color: lineColor }, lineTone === 'working' && styles.italic]}
             >
               {line ?? ''}

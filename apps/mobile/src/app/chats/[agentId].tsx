@@ -28,6 +28,7 @@ import {
   hardwareBack,
   HIGHLIGHT_MS,
   jumpOutcome,
+  jumpRetry,
   jumpTarget,
   leaveChat,
   offlineHeader,
@@ -987,6 +988,15 @@ export default function ChatScreen() {
               <ErrorNotice
                 error={{ message: "Couldn't load older messages. Try again.", retryable: true }}
                 onRetry={() => {
+                  // A chat that never loaded is loaded again first; the jump reruns once it lands.
+                  if (
+                    jumpRetry({
+                      messages: chat.state.messages.length,
+                      loadFailed: !!messagePage.error,
+                    }) === 'reload'
+                  ) {
+                    messagePage.reload();
+                  }
                   jumpStarted.current = false;
                   setJumpFailed(false);
                   setJumpAttempt((attempt) => attempt + 1);

@@ -15,6 +15,11 @@ vi.mock('react', async (importOriginal) => {
   return {
     ...actual,
     useCallback: (fn: unknown) => fn,
+    useRef: (initial: unknown) => {
+      const slot = mocks.cursor++;
+      if (!(slot in mocks.state)) mocks.state[slot] = { current: initial };
+      return mocks.state[slot];
+    },
     useState: (initial: unknown) => {
       const slot = mocks.cursor++;
       if (!(slot in mocks.state)) mocks.state[slot] = initial;
@@ -75,6 +80,19 @@ beforeEach(() => {
 });
 
 describe('AboutSection legal link failures', () => {
+  it('drops a slow failure from an earlier tap once a later link has opened', async () => {
+    let failTerms: (copy: string) => void = () => undefined;
+    mocks.openLegal
+      .mockImplementationOnce(() => new Promise((resolve) => (failTerms = resolve)))
+      .mockResolvedValueOnce(undefined);
+    tap('Terms');
+    tap('Privacy policy');
+    await flush();
+    failTerms("Couldn't open the page.");
+    await flush();
+    expect(order()).not.toContain('notice');
+  });
+
   it('shows the notice under the row that failed, and moves it with the next failure', async () => {
     mocks.openLegal.mockResolvedValue("Couldn't open the page.");
     tap('Terms');

@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import type { ErrorCopy } from '@/api';
 import { ErrorNotice } from '@/components/ErrorNotice';
@@ -24,9 +24,14 @@ export function AboutSection({ group }: { group: SettingsGroupSpec }) {
   const [notice, setNotice] = useState<{ row: 'terms' | 'privacy-policy'; error: ErrorCopy }>();
   useFocusEffect(useCallback(() => () => setNotice(undefined), []));
 
+  // Only the latest tap may show its result: a slow failure from an earlier tap is dropped.
+  const latest = useRef(0);
+
   async function open(row: 'terms' | 'privacy-policy', url: string) {
+    const attempt = ++latest.current;
     setNotice(undefined);
     const failed = await openLegal(url);
+    if (attempt !== latest.current) return;
     setNotice(
       failed === undefined ? undefined : { row, error: { message: failed, retryable: false } },
     );

@@ -63,7 +63,7 @@ import { createFeedbackSender } from '@/call/feedback-draft';
 import { activeWave, hearingLabel, ringKey } from '@/call/portrait';
 import { callLook, waveIntensity } from '@/call/wave';
 import { ApprovalCard } from '@/components/ApprovalCard';
-import { statusLineMinHeight } from '@/components/call/status-height';
+import { statusLineCount, statusLineMinHeight } from '@/components/call/status-height';
 import { Avatar } from '@/components/Avatar';
 import { CallControl } from '@/components/CallControl';
 import { CallBackButton } from '@/components/call/CallBackButton';
@@ -430,7 +430,7 @@ function ActiveCall({
 
         <View accessibilityLiveRegion="polite" style={styles.statusBlock}>
           <Text
-            numberOfLines={2}
+            numberOfLines={statusLineCount(fontScale)}
             style={[
               type.headline,
               styles.statusLabel,
@@ -441,7 +441,7 @@ function ActiveCall({
             {statusText || ' '}
           </Text>
           <Text
-            numberOfLines={2}
+            numberOfLines={statusLineCount(fontScale)}
             style={[type.caption, styles.detail, { minHeight: statusLineMinHeight(13, fontScale) }]}
           >
             {detail ?? ' '}

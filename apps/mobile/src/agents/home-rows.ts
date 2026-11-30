@@ -19,6 +19,8 @@ export function offlineLine(agent: Agent): string {
 
 export interface HomeRow {
   line: string;
+  /** A status or next step may wrap to two lines; a chat preview stays on one. */
+  lineLines: 1 | 2;
   lineTone: 'secondary' | 'accent' | 'danger' | 'working';
   time: string;
   unread: number;
@@ -62,6 +64,7 @@ export function homeRow(
   const unread = thread?.unread ?? 0;
   return {
     line,
+    lineLines: missed || chatsOff ? 2 : 1,
     lineTone,
     time,
     unread,

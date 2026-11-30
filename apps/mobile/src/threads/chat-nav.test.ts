@@ -7,7 +7,14 @@ const router = vi.hoisted(() => ({
 }));
 vi.mock('expo-router', () => ({ router }));
 
-import { agentOffline, hardwareBack, jumpOutcome, jumpTarget, leaveChat } from './chat-nav';
+import {
+  agentOffline,
+  hardwareBack,
+  jumpOutcome,
+  jumpRetry,
+  jumpTarget,
+  leaveChat,
+} from './chat-nav';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -66,5 +73,16 @@ describe('jumpOutcome', () => {
   it('found and error pass through', () => {
     expect(jumpOutcome('found', { messages: 1, loadFailed: false })).toBe('found');
     expect(jumpOutcome('error', { messages: 1, loadFailed: false })).toBe('failed');
+  });
+});
+
+describe('jumpRetry', () => {
+  it('loads the chat again when its first page never loaded', () => {
+    expect(jumpRetry({ messages: 0, loadFailed: true })).toBe('reload');
+  });
+  it('reruns the jump when the chat is there', () => {
+    expect(jumpRetry({ messages: 12, loadFailed: false })).toBe('jump');
+    expect(jumpRetry({ messages: 12, loadFailed: true })).toBe('jump');
+    expect(jumpRetry({ messages: 0, loadFailed: false })).toBe('jump');
   });
 });

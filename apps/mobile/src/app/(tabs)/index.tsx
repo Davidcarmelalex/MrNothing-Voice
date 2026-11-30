@@ -164,6 +164,7 @@ export default function AgentsScreen() {
         <ListRow
           avatar={<Avatar id={DEMO_TARGET.agentId} name={DEMO_TARGET.name} size={48} online />}
           title={DEMO_TARGET.name}
+          lineLines={2}
           line={
             demoExhausted(demo)
               ? `Demo calls are back ${demoBackPhrase(typeof demo === 'string' ? undefined : demo.resetsAt, new Date())}`
@@ -218,6 +219,7 @@ export default function AgentsScreen() {
               meta={row.time}
               metaTone={row.unread ? 'accent' : 'tertiary'}
               line={row.line}
+              lineLines={row.lineLines}
               lineTone={row.lineTone}
               badge={row.unread}
               accessibilityLabel={row.accessibilityLabel}

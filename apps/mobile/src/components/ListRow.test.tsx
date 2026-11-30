@@ -83,15 +83,26 @@ function texts(node: ReactNode, out: ReactElement<{ numberOfLines?: number }>[] 
   return out;
 }
 
-it('keeps the title on one line by default, lets the status lines wrap to two', () => {
+it('keeps the title and a chat preview on one line by default; the reason line wraps to two', () => {
+  const row = ListRow({
+    avatar: null,
+    title: 'Hermes',
+    line: 'A long last message that would push the row to two lines',
+    line2: 'No answer',
+    accessibilityLabel: 'Hermes',
+  });
+  expect(texts(row).map((t) => t.props.numberOfLines)).toEqual([1, 1, 2]);
+});
+
+it('lets a status line take two lines with lineLines', () => {
   const row = ListRow({
     avatar: null,
     title: 'Hermes',
     line: 'Offline: check your computer is on',
-    line2: 'No answer',
+    lineLines: 2,
     accessibilityLabel: 'Hermes',
   });
-  expect(texts(row).map((t) => t.props.numberOfLines)).toEqual([1, 2, 2]);
+  expect(texts(row).map((t) => t.props.numberOfLines)).toEqual([1, 2]);
 });
 
 it('lets an action title take two lines with titleLines', () => {
