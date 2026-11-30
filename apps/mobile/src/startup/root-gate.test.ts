@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Timers } from '../call/timers';
-import { isDeepLink, rootGate, within } from './root-gate';
+import { isDeepLink, opensFirstRun, rootGate, within } from './root-gate';
 
 const base = {
   loading: false,
@@ -100,5 +100,13 @@ describe('within', () => {
     const { timers } = manualTimers();
     expect(await within(Promise.reject(new Error('x')), 1, 'agents', timers)).toBe('agents');
     expect(await within(Promise.resolve('onboarding'), 1, 'agents', timers)).toBe('onboarding');
+  });
+});
+
+describe('opensFirstRun', () => {
+  it('a ring queued while first run was decided wins over first run', () => {
+    expect(opensFirstRun('onboarding', false)).toBe(true);
+    expect(opensFirstRun('onboarding', true)).toBe(false);
+    expect(opensFirstRun('agents', false)).toBe(false);
   });
 });

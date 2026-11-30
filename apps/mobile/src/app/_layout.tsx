@@ -39,7 +39,13 @@ import {
 } from '@/ring/service';
 import { watchServerIdentity } from '@/servers/switching';
 import { appSplash } from '@/startup/app-splash';
-import { isDeepLink, OPENING_LINK_CAP_MS, rootGate, within } from '@/startup/root-gate';
+import {
+  isDeepLink,
+  OPENING_LINK_CAP_MS,
+  opensFirstRun,
+  rootGate,
+  within,
+} from '@/startup/root-gate';
 import { FONT_ASSETS } from '@/theme/fonts';
 import { callPalette } from '@/theme/tokens';
 
@@ -142,7 +148,8 @@ function RootLayout() {
       .then((route) => {
         if (controller.signal.aborted) return;
         if (deepLink) setLinkUsed(true);
-        if (route === 'onboarding') openFirstRun(firstRunFor);
+        // A ring queued while first run was decided still opens, never replaced by first run.
+        if (opensFirstRun(route, ringRouteQueued())) openFirstRun(firstRunFor);
         setDecidedFor(firstRunFor);
       });
     return () => controller.abort();

@@ -27,6 +27,7 @@ import {
   SEEN_ACCOUNTS_MAX,
   seenForUser,
   seenInProcess,
+  setSeenWriteTimersForTests,
   withSeenAccount,
 } from './state';
 
@@ -67,15 +68,14 @@ describe('in-process seen flag', () => {
 });
 
 describe('first run decision', () => {
-  const base = { agentCount: 0, stale: false, seen: false, shownThisRun: false };
+  const base = { agentCount: 0, stale: false, seen: false };
   it('waits for a fresh list and the stored flag', () => {
     expect(firstRunDecision({ ...base, agentCount: undefined })).toBe('wait');
     expect(firstRunDecision({ ...base, stale: true })).toBe('wait');
     expect(firstRunDecision({ ...base, seen: undefined })).toBe('wait');
   });
-  it('shows for a fresh empty list once per app run', () => {
+  it('shows for a fresh empty list', () => {
     expect(firstRunDecision(base)).toBe('show');
-    expect(firstRunDecision({ ...base, shownThisRun: true })).toBe('skip');
   });
   it('skips and remembers for a fresh list with agents', () => {
     expect(firstRunDecision({ ...base, agentCount: 2 })).toBe('skip-and-remember');
@@ -280,5 +280,32 @@ describe('first run is decided at the root', () => {
         signal: signal(),
       }),
     ).toBe('agents');
+  });
+});
+
+describe('remembered-account writes are capped', () => {
+  beforeEach(() => {
+    store.items.clear();
+    resetOnboardingStateForTests();
+  });
+
+  it('a hung store read does not hold the next write', async () => {
+    const fire: Array<() => void> = [];
+    setSeenWriteTimersForTests({
+      now: () => 0,
+      setTimeout: (run) => {
+        fire.push(run);
+        return () => undefined;
+      },
+    });
+    store.getItemAsync.mockImplementationOnce(() => new Promise<string | null>(() => undefined));
+    rememberOnboardingSeen('user-a');
+    rememberOnboardingSeen('user-b');
+    await new Promise((done) => setTimeout(done, 0));
+    fire.splice(0).forEach((run) => run());
+    await new Promise((done) => setTimeout(done, 0));
+    fire.splice(0).forEach((run) => run());
+    await onboardingWritesSettled();
+    expect(store.items.get('twring.onboarding_seen')).toContain('user-b');
   });
 });

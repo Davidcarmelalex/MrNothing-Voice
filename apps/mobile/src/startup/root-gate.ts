@@ -69,3 +69,8 @@ export function within<T>(work: Promise<T>, ms: number, fallback: T, timers: Tim
     );
   });
 }
+
+/** First run opens only when decided and no ring screen is waiting, checked when the answer lands. */
+export function opensFirstRun(route: 'onboarding' | 'agents', ringQueued: boolean): boolean {
+  return route === 'onboarding' && !ringQueued;
+}

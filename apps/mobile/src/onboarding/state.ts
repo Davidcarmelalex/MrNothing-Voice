@@ -7,8 +7,6 @@ const SEEN_KEY = 'twring.onboarding_seen';
 
 /** In this app process: first run was finished or left (old screens read this). */
 let seen = false;
-/** In this app process: Agents already sent the person to first run once. */
-let shownThisRun = false;
 
 export function onboardingSeen(): boolean {
   return seen;
@@ -77,7 +75,7 @@ export function rememberOnboardingSeen(userId: string): void {
   if (seenAccounts.has(userId)) return;
   seen = true;
   seenAccounts.add(userId);
-  writes = writes.then(async () => {
+  const write = async () => {
     // A failed read is not an empty list: writing then would drop the other accounts' entries.
     // This process still counts the account as done.
     let stored: string | null;
@@ -88,7 +86,17 @@ export function rememberOnboardingSeen(userId: string): void {
     }
     const next = withSeenAccount(parseSeenAccounts(stored), userId);
     await secureStore.setItemAsync(SEEN_KEY, JSON.stringify(next)).catch(() => undefined);
-  });
+  };
+  // Each write is capped, so one hung store call never holds the writes queued after it.
+  writes = writes.then(() => within(write(), SEEN_WRITE_CAP_MS, undefined, writeTimers));
+}
+
+/** One remembered-account write gives up after this long. */
+export const SEEN_WRITE_CAP_MS = 5_000;
+let writeTimers: Timers = systemTimers;
+/** Test only: the timers the capped writes use. */
+export function setSeenWriteTimersForTests(timers: Timers): void {
+  writeTimers = timers;
 }
 
 /** Test only: resolves when every remembered account has been written (or failed to). */
@@ -104,37 +112,27 @@ export function seenInProcess(userId: string): boolean {
 /** Test only: module state leaks between tests. */
 export function resetOnboardingStateForTests(): void {
   seen = false;
-  shownThisRun = false;
   seenAccounts.clear();
   writes = Promise.resolve();
+  writeTimers = systemTimers;
   opening = undefined;
-}
-
-export function noteFirstRunShown(): void {
-  shownThisRun = true;
-}
-
-export function firstRunShownThisRun(): boolean {
-  return shownThisRun;
 }
 
 export type FirstRunDecision = 'wait' | 'show' | 'skip' | 'skip-and-remember';
 
 /**
  * Whether Agents opens first run (spec 5.3). Only a fresh list and a read flag decide; a person
- * with agents is marked seen silently; first run opens at most once per app run, so an empty
- * list never loops back into it.
+ * with agents is marked seen silently.
  */
 export function firstRunDecision(input: {
   agentCount: number | undefined;
   stale: boolean;
   seen: boolean | undefined;
-  shownThisRun: boolean;
 }): FirstRunDecision {
   if (input.seen === true) return 'skip';
   if (input.agentCount === undefined || input.stale || input.seen === undefined) return 'wait';
   if (input.agentCount > 0) return 'skip-and-remember';
-  return input.shownThisRun ? 'skip' : 'show';
+  return 'show';
 }
 
 /** The first run decision waits this long for the agent list before it opens Agents. */
@@ -187,7 +185,7 @@ async function decide(
     input.signal.removeEventListener('abort', abort);
   }
   if (controller.signal.aborted) return 'agents';
-  const decision = firstRunDecision({ agentCount, stale: false, seen: false, shownThisRun: false });
+  const decision = firstRunDecision({ agentCount, stale: false, seen: false });
   if (decision === 'skip-and-remember') rememberOnboardingSeen(input.userId);
   return decision === 'show' ? 'onboarding' : 'agents';
 }

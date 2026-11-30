@@ -80,11 +80,19 @@ type Params = {
   reason?: string;
   expiresAt?: string;
   serverTime?: string;
+  /** When the phone got the ring (ms), so a cold-start wait does not start the countdown late. */
+  receivedAt?: string;
 };
 
 function close() {
   if (router.canGoBack()) router.back();
   else router.replace('/');
+}
+
+/** The ring's receipt time from the route, or `fallback` (the mount time) when absent or bad. */
+export function receivedAtFrom(param: string | undefined, fallback: number): number {
+  const value = param === undefined ? NaN : Number(param);
+  return Number.isFinite(value) && value > 0 && value <= fallback ? value : fallback;
 }
 
 /** The invite as far as the push (or deep link) told us, until the server answers. */
@@ -178,7 +186,7 @@ function RoundAction({
 export default function IncomingCallScreen() {
   const params = useLocalSearchParams<Params>();
   const inviteId = typeof params.inviteId === 'string' ? params.inviteId : '';
-  const [openedAt] = useState(() => Date.now());
+  const [openedAt] = useState(() => receivedAtFrom(params.receivedAt, Date.now()));
   const [invite, setInvite] = useState<IncomingInvite>(() => inviteFromParams(params, openedAt));
   // Unknown until the agent list or the agent itself says; the button waits for it.
   const [knownAiApp, setAiApp] = useState<boolean | undefined>(undefined);
