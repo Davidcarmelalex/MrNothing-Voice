@@ -41,7 +41,7 @@ export default function TabsLayout() {
         options={{
           title: 'Recents',
           tabBarIcon: icon('history'),
-          tabBarBadge: missedCount > 0 ? missedCount : undefined,
+          tabBarBadge: missedCount > 0 ? (missedCount > 99 ? '99+' : missedCount) : undefined,
           tabBarBadgeStyle: { backgroundColor: palette.danger, color: palette.onAccent },
           tabBarAccessibilityLabel:
             missedCount > 0

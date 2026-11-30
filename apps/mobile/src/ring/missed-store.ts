@@ -55,12 +55,33 @@ export function unseenMissedAll(
     .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
 }
 
-export function seeAgent(seen: MissedSeen, agentId: string, now: number): MissedSeen {
-  return { ...seen, agents: { ...seen.agents, [agentId]: now } };
+/** The later of the phone's clock and a server time, so a server ahead of the phone is still seen. */
+function latest(now: number, entries: readonly HistoryEntry[], agentId?: string): number {
+  let at = now;
+  for (const entry of entries) {
+    if (!isMissed(entry) || (agentId !== undefined && entry.agent_id !== agentId)) continue;
+    const started = Date.parse(entry.started_at);
+    if (Number.isFinite(started) && started > at) at = started;
+  }
+  return at;
 }
 
-export function seeAll(seen: MissedSeen, now: number): MissedSeen {
+export function seeAgent(
+  seen: MissedSeen,
+  agentId: string,
+  now: number,
+  entries: readonly HistoryEntry[] = [],
+): MissedSeen {
+  return { ...seen, agents: { ...seen.agents, [agentId]: latest(now, entries, agentId) } };
+}
+
+export function seeAll(
+  seen: MissedSeen,
+  now: number,
+  entries: readonly HistoryEntry[] = [],
+): MissedSeen {
+  const at = latest(now, entries);
   const agents: Record<string, number> = {};
-  for (const [id, at] of Object.entries(seen.agents)) if (at > now) agents[id] = at;
-  return { all: now, agents };
+  for (const [id, mark] of Object.entries(seen.agents)) if (mark > at) agents[id] = mark;
+  return { all: at, agents };
 }

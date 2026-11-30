@@ -215,7 +215,7 @@ export default function AgentsScreen() {
               badge={row.unread}
               accessibilityLabel={row.accessibilityLabel}
               onPress={() => {
-                if (row.missed) markAgentMissedSeen(agent.id);
+                if (row.missed) void markAgentMissedSeen(agent.id);
                 router.push(
                   chats.available
                     ? { pathname: '/chats/[agentId]', params: { agentId: agent.id } }
@@ -228,7 +228,7 @@ export default function AgentsScreen() {
                     name={agent.name}
                     variant="outline"
                     onPress={() => {
-                      if (row.missed) markAgentMissedSeen(agent.id);
+                      if (row.missed) void markAgentMissedSeen(agent.id);
                       startCall({ agentId: agent.id, name: agent.name });
                     }}
                   />

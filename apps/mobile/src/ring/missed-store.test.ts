@@ -60,4 +60,12 @@ describe('missed calls seen', () => {
     const one = seeAgent(NOTHING_SEEN, 'agt_a', 100);
     expect(seeAll(one, 200)).toEqual({ all: 200, agents: {} });
   });
+
+  it('a server time ahead of the phone clock is still seen', () => {
+    const ahead = missed('inv_9', 'agt_a', '2026-11-30T12:00:00.000Z');
+    const now = t('2026-11-30T11:00:00.000Z');
+    expect(unseenMissedAll([ahead], seeAll(NOTHING_SEEN, now, [ahead]))).toEqual([]);
+    expect(unseenMissedAll([ahead], seeAgent(NOTHING_SEEN, 'agt_a', now, [ahead]))).toEqual([]);
+    expect(seeAgent(NOTHING_SEEN, 'agt_b', now, [ahead]).agents).toEqual({ agt_b: now });
+  });
 });

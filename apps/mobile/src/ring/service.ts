@@ -28,6 +28,7 @@ import { ringPlatform } from '@/platform/ring';
 import { secureStore } from '@/platform/secure-store';
 
 import { flushDeclines } from './declines';
+import { forgetMissedSeen } from './missed-seen';
 import { hostedSealCalls } from './hosted-seal';
 import { parsePush, type RegisterDeviceRequest, type RingPush } from './protocol';
 import { createRingWatch } from './ring-watch';
@@ -142,7 +143,14 @@ setServerRingHooks({
 });
 
 // Signing out first removes this phone's registration, while the session can still do it.
-addBeforeSignOut(() => pushRegistration.signedOut());
+addBeforeSignOut(async () => {
+  try {
+    await pushRegistration.signedOut();
+  } finally {
+    // The next account must not inherit this one's seen missed calls.
+    await forgetMissedSeen().catch(() => undefined);
+  }
+});
 
 /** Sends declines tapped on the notification. */
 export async function sendQueuedDeclines(): Promise<void> {

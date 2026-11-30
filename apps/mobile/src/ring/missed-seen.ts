@@ -12,6 +12,8 @@ let snapshot: { entries: readonly HistoryEntry[]; seen: MissedSeen } = {
   seen: NOTHING_SEEN,
 };
 let loaded: Promise<MissedSeen> | undefined;
+// Bumped on sign-out so a read still in flight cannot bring the old account's marks back.
+let generation = 0;
 const listeners = new Set<() => void>();
 
 function publish(next: Partial<typeof snapshot>) {
@@ -36,12 +38,13 @@ export function subscribeMissed(listener: () => void): () => void {
 
 /** Read once per app process; later reads use the shared copy. */
 export function loadMissedSeen(): Promise<MissedSeen> {
+  const mine = generation;
   loaded ??= Promise.all([
     secureStore.getItemAsync(SEEN_KEY).catch(() => null),
     secureStore.getItemAsync(LEGACY_KEY).catch(() => null),
   ]).then(([stored, legacy]) => {
     const seen = parseMissedSeen(stored, legacy);
-    publish({ seen });
+    if (mine === generation) publish({ seen });
     return seen;
   });
   return loaded;
@@ -53,8 +56,10 @@ export function setMissedEntries(entries: readonly HistoryEntry[]): void {
 }
 
 /** Opening one agent sees only that agent's missed calls (spec 5.6). */
-export function markAgentMissedSeen(agentId: string, now = new Date()): void {
-  const seen = seeAgent(snapshot.seen, agentId, now.getTime());
+export async function markAgentMissedSeen(agentId: string, now = new Date()): Promise<void> {
+  // Never write before the stored record is read: it would replace the older marks.
+  await loadMissedSeen();
+  const seen = seeAgent(snapshot.seen, agentId, now.getTime(), snapshot.entries);
   publish({ seen });
   save(seen);
 }
@@ -63,14 +68,26 @@ export function markAgentMissedSeen(agentId: string, now = new Date()): void {
 export async function markMissedSeen(now = new Date()): Promise<void> {
   await loadMissedSeen();
   ringPlatform.clearMissedCalls();
-  const seen = seeAll(snapshot.seen, now.getTime());
+  const seen = seeAll(snapshot.seen, now.getTime(), snapshot.entries);
   publish({ seen });
   save(seen);
+}
+
+/** Signing out: the next account starts with nothing seen, and nothing stored. */
+export async function forgetMissedSeen(): Promise<void> {
+  generation += 1;
+  loaded = undefined;
+  publish({ entries: [], seen: NOTHING_SEEN });
+  await Promise.all([
+    secureStore.deleteItemAsync(SEEN_KEY).catch(() => undefined),
+    secureStore.deleteItemAsync(LEGACY_KEY).catch(() => undefined),
+  ]);
 }
 
 /** Test only. */
 export function resetMissedSeenForTests(): void {
   snapshot = { entries: [], seen: NOTHING_SEEN };
   loaded = undefined;
+  generation = 0;
   listeners.clear();
 }
