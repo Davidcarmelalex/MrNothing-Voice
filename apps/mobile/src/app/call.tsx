@@ -87,7 +87,7 @@ import {
 } from '@/onboarding/first-run';
 import { firstRunUser, rememberOnboardingSeen } from '@/onboarding/state';
 import { ringPlatform } from '@/platform/ring';
-import { publishRecentShortcuts } from '@/platform/shortcuts';
+import { publishRecentShortcuts, shortcutsGeneration } from '@/platform/shortcuts';
 import { connectionPill } from '@/theme/call-visuals';
 import { callPalette as palette, space, type } from '@/theme/tokens';
 import { useTimeLeftNotice } from '@/usage/useTimeLeftNotice';
@@ -702,8 +702,10 @@ function FinishedCall({
     const api = twringApi();
     if (api === undefined) return;
     const controller = new AbortController();
+    // A sign-out while this loads clears the shortcuts; a late answer must not put them back.
+    const shortcutsFrom = shortcutsGeneration();
     void Promise.all([api.history(controller.signal), api.listAgents(controller.signal)])
-      .then(([entries, agents]) => publishRecentShortcuts(entries, agents))
+      .then(([entries, agents]) => publishRecentShortcuts(entries, agents, shortcutsFrom))
       .catch(() => undefined);
     return () => controller.abort();
   }, [endedCallId]);
