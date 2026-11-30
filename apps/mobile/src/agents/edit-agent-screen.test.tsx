@@ -6,8 +6,10 @@ const mocks = vi.hoisted(() => ({
   state: [] as unknown[],
   cursor: 0,
   agent: { id: 'a1', name: 'Home agent', can_edit: true },
-  permission: { granted: true, canAskAgain: true },
   launched: false,
+  blocked: false,
+  effect: undefined as undefined | (() => (() => void) | void),
+  appState: undefined as undefined | ((next: string) => void),
   openSettings: vi.fn(),
   goBack: vi.fn(),
   guard: { active: false, attempt: undefined as undefined | (() => void) },
@@ -18,6 +20,9 @@ vi.mock('react', async (importOriginal) => {
   return {
     ...actual,
     useCallback: (fn: unknown) => fn,
+    useEffect: (fn: () => (() => void) | void) => {
+      mocks.effect = fn;
+    },
     useState: (initial: unknown) => {
       const slot = mocks.cursor++;
       if (!(slot in mocks.state)) mocks.state[slot] = initial;
@@ -36,14 +41,21 @@ vi.mock('react-native', () => ({
   View: 'View',
   Image: 'Image',
   ActivityIndicator: 'ActivityIndicator',
+  AppState: {
+    addEventListener: (_event: string, handler: (next: string) => void) => {
+      mocks.appState = handler;
+      return { remove: () => undefined };
+    },
+  },
   Linking: { openSettings: () => void mocks.openSettings() },
 }));
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: 'a1' }) }));
 vi.mock('expo-file-system', () => ({ File: class {} }));
 vi.mock('expo-image-manipulator', () => ({}));
+vi.mock('@/platform/photo-library', () => ({
+  photosBlocked: () => Promise.resolve(mocks.blocked),
+}));
 vi.mock('expo-image-picker', () => ({
-  getMediaLibraryPermissionsAsync: () => Promise.resolve(mocks.permission),
-  requestMediaLibraryPermissionsAsync: () => Promise.resolve(mocks.permission),
   launchImageLibraryAsync: () => {
     mocks.launched = true;
     return Promise.resolve({ canceled: true });
@@ -95,7 +107,9 @@ const byLabel = (tree: ReactElement, label: string) =>
 
 beforeEach(() => {
   mocks.state = [];
-  mocks.permission = { granted: true, canAskAgain: true };
+  mocks.blocked = false;
+  mocks.effect = undefined;
+  mocks.appState = undefined;
   mocks.launched = false;
   mocks.openSettings.mockClear();
   mocks.goBack.mockClear();
@@ -133,7 +147,7 @@ describe('Edit agent', () => {
   });
 
   it('does not open the picker when photos are denied for good, and offers Settings', async () => {
-    mocks.permission = { granted: false, canAskAgain: false };
+    mocks.blocked = true;
     await (byLabel(render(), 'Change photo')?.props.onPress as () => Promise<void>)();
     expect(mocks.launched).toBe(false);
     expect(mocks.state[3]).toBe(true);
@@ -144,6 +158,31 @@ describe('Edit agent', () => {
     );
     (byLabel(tree, 'Open settings')?.props.onPress as () => void)();
     expect(mocks.openSettings).toHaveBeenCalledOnce();
+  });
+
+  it('puts the notice right under the photo buttons as a live region', async () => {
+    mocks.blocked = true;
+    await (byLabel(render(), 'Change photo')?.props.onPress as () => Promise<void>)();
+    const photo = elements(render()).find((e) =>
+      Children.toArray(e.props.children).some(
+        (c) => isValidElement(c) && (c as ReactElement<Props>).props.label === 'Change photo',
+      ),
+    );
+    const notice = elements(photo as ReactElement).find(
+      (e) => e.props.accessibilityLiveRegion === 'polite',
+    );
+    expect(JSON.stringify(notice)).toContain(PHOTOS_DENIED_COPY);
+  });
+
+  it('looks again when the app comes back from Settings and drops the notice', async () => {
+    mocks.state[3] = true;
+    render();
+    mocks.effect?.();
+    mocks.blocked = false;
+    mocks.appState?.('active');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mocks.state[3]).toBe(false);
   });
 
   it('opens the picker when photos are allowed', async () => {

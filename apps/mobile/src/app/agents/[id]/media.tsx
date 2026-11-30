@@ -31,6 +31,7 @@ export const MEDIA_PRIVATE_COPY =
 
 /** Screen content padding on each side. */
 const SCREEN_GUTTER = 22;
+export const FILE_OPEN_FAILED_COPY = "Couldn't open that file. Tap the file to try again.";
 export const PHOTO_FAILED_COPY = "Couldn't load. Tap to try again.";
 
 type Source = { uri: string; headers?: Record<string, string> };
@@ -54,9 +55,44 @@ export function photoLabel(item: MediaItem, agentName: string): string {
   return item.direction === 'sent' ? `Photo you sent, ${date}` : `Photo from ${agentName}, ${date}`;
 }
 
+/** A photo tile's spoken label: says when it is still loading or could not load. */
+export function tileLabel(
+  item: MediaItem,
+  agentName: string,
+  source: Source | undefined,
+  failed: boolean,
+): string {
+  const base = photoLabel(item, agentName);
+  if (failed) return `${base}, couldn't load`;
+  return source === undefined ? `${base}, loading` : base;
+}
+
 export function fileLine(item: MediaItem, agentName: string): string {
   const who = item.direction === 'sent' ? 'You sent' : `From ${agentName}`;
   return `${humanSize(item.size_bytes)} · ${who} · ${shortDate(item.created_at)}`;
+}
+
+/** Ask for each photo's source once; answers after the screen is gone change nothing. */
+export function requestSources(options: {
+  ids: string[];
+  requested: Set<string>;
+  alive: { current: boolean };
+  fileSource: (fileId: string) => Promise<Source>;
+  onSource: (fileId: string, source: Source) => void;
+  onFail: (fileId: string) => void;
+}): void {
+  for (const fileId of options.ids) {
+    if (options.requested.has(fileId)) continue;
+    options.requested.add(fileId);
+    options.fileSource(fileId).then(
+      (source) => {
+        if (options.alive.current) options.onSource(fileId, source);
+      },
+      () => {
+        if (options.alive.current) options.onFail(fileId);
+      },
+    );
+  }
 }
 
 /** Forget a failed photo so the next pass asks for its source again. */
@@ -107,18 +143,14 @@ export default function MediaScreen() {
     const api = twringApi();
     if (!api?.fileSource) return;
     const fileSource = api.fileSource.bind(api);
-    for (const fileId of missing.split(',')) {
-      if (requested.current.has(fileId)) continue;
-      requested.current.add(fileId);
-      fileSource(id, fileId).then(
-        (source) => {
-          if (alive.current) setSources((previous) => ({ ...previous, [fileId]: source }));
-        },
-        () => {
-          if (alive.current) setFailed((previous) => ({ ...previous, [fileId]: true }));
-        },
-      );
-    }
+    requestSources({
+      ids: missing.split(','),
+      requested: requested.current,
+      alive,
+      fileSource: (fileId) => fileSource(id, fileId),
+      onSource: (fileId, source) => setSources((previous) => ({ ...previous, [fileId]: source })),
+      onFail: (fileId) => setFailed((previous) => ({ ...previous, [fileId]: true })),
+    });
   }, [id, missing]);
 
   const openFile = async (item: MediaItem) => {
@@ -127,7 +159,7 @@ export default function MediaScreen() {
       if (api) await shareAttachment(api, id, item);
       setNote('');
     } catch {
-      setNote("Couldn't open that file. Tap to try again.");
+      setNote(FILE_OPEN_FAILED_COPY);
     }
   };
 
@@ -161,9 +193,11 @@ export default function MediaScreen() {
                 <Pressable
                   key={item.id}
                   accessibilityRole="button"
-                  accessibilityLabel={photoLabel(item, agentName)}
-                  accessibilityHint={failed[item.id] ? 'Tries to load the photo again' : undefined}
+                  accessibilityLabel={tileLabel(item, agentName, source, failed[item.id] === true)}
+                  accessibilityHint={failed[item.id] ? 'Double tap to try again' : undefined}
+                  accessibilityState={{ busy: source === undefined && !failed[item.id] }}
                   onPress={() => {
+                    if (source === undefined && !failed[item.id]) return;
                     if (!failed[item.id]) {
                       setViewer(item);
                       return;
@@ -216,7 +250,11 @@ export default function MediaScreen() {
             </Text>
           </Pressable>
         ))}
-        {!!note && <Text style={[styles.caption, { color: palette.danger }]}>{note}</Text>}
+        {!!note && (
+          <Text accessibilityRole="alert" style={[styles.caption, { color: palette.danger }]}>
+            {note}
+          </Text>
+        )}
         {media.moreError !== undefined && (
           <ErrorNotice
             error={media.moreError}

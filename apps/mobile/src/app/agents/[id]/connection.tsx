@@ -3,10 +3,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
-import { connectionSummary, protocolLabel } from '@/agents/labels';
+import { connectionState, connectionSummary, protocolLabel } from '@/agents/labels';
 import { canEditAgent } from '@/agents/shared';
 import { twringApi } from '@/api';
 import { ErrorNotice } from '@/components/ErrorNotice';
+import { GhostButton } from '@/components/GhostButton';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Row } from '@/components/Row';
 import { Screen } from '@/components/Screen';
@@ -16,27 +17,39 @@ import { usePhoneOnline } from '@/net/usePhoneOnline';
 import { radius, space, type, usePalette, type Palette } from '@/theme/tokens';
 
 export const COMPUTER_OFFLINE_COPY =
-  "Twring can't reach your computer. Make sure it's on and Twring is running there, or pair again.";
+  "Twring can't reach your computer. Make sure it's on and Twring is running there.";
+export const COMPUTER_REMOVED_COPY =
+  'This computer was removed. Pair it again to keep using this agent.';
+export const COMPUTER_VIEW_ONLY_COPY =
+  "Twring can't reach this computer. Ask its owner to check it.";
 export const WEB_ATTENTION_COPY =
   "Twring couldn't reach this agent's web address. Check it is right and online.";
 export const AI_APP_COPY = 'This AI app connects to Twring from its own settings.';
 export const WORKING_COPY = 'Everything is working.';
+export const PHONE_OFFLINE_COPY = 'Connect your phone to the internet to check this agent.';
+export const UNTESTED_COPY = 'Test this agent from its page to check it.';
 
 type Repair = { label: string; hint: string; open: () => void };
 
-/** The one sentence under the summary, by what is wrong (or not) with this connection. */
-export function connectionSentence(agent: Agent): string {
-  switch (agent.protocol) {
-    case 'mcp-app':
-      return AI_APP_COPY;
-    case 'cord-connector':
-      return agent.connector_online === false || agent.connector_removed === true
-        ? COMPUTER_OFFLINE_COPY
-        : WORKING_COPY;
-    case 'cord-native':
-    case 'cord-rest':
-    case 'openai-chat':
-      return agent.status === 'failing' ? WEB_ATTENTION_COPY : WORKING_COPY;
+/** The one sentence under the summary, read from the same state as the summary line. */
+export function connectionSentence(agent: Agent, phoneOnline: boolean): string {
+  const state = connectionState(agent, phoneOnline);
+  if (state === 'phone-offline') return PHONE_OFFLINE_COPY;
+  if (agent.protocol === 'mcp-app') return AI_APP_COPY;
+  const computer = agent.protocol === 'cord-connector';
+  const editable = canEditAgent(agent);
+  switch (state) {
+    case 'removed':
+      return editable ? COMPUTER_REMOVED_COPY : COMPUTER_VIEW_ONLY_COPY;
+    case 'offline':
+      return editable ? COMPUTER_OFFLINE_COPY : COMPUTER_VIEW_ONLY_COPY;
+    case 'failing':
+      if (!computer) return WEB_ATTENTION_COPY;
+      return editable ? COMPUTER_OFFLINE_COPY : COMPUTER_VIEW_ONLY_COPY;
+    case 'untested':
+      return UNTESTED_COPY;
+    case 'ready':
+      return WORKING_COPY;
   }
 }
 
@@ -45,7 +58,9 @@ export function connectionRepair(agent: Agent): Repair | undefined {
   if (!canEditAgent(agent)) return undefined;
   switch (agent.protocol) {
     case 'cord-connector':
-      // The same computer pairing again keeps this agent: the server relinks it, no duplicate.
+      // Only a removed computer can be paired again into this agent: the server hands the agent
+      // to the same computer once its old link is gone. A merely offline one gets no button.
+      if (agent.connector_removed !== true) return undefined;
       return {
         label: 'Pair again',
         hint: 'Pairs this computer with Twring again',
@@ -61,7 +76,7 @@ export function connectionRepair(agent: Agent): Repair | undefined {
     case 'cord-rest':
     case 'openai-chat':
       return {
-        label: 'Edit web address',
+        label: 'Change web address or key',
         hint: 'Change the address or key, then test again',
         open: () => router.push({ pathname: '/connect', params: { agentId: agent.id } }),
       };
@@ -103,10 +118,10 @@ export default function ConnectionDetailsScreen() {
               {connectionSummary(agent, now, phoneOnline)}
             </Text>
             <Text style={[type.body, { color: palette.textSecondary }]}>
-              {connectionSentence(agent)}
+              {connectionSentence(agent, phoneOnline)}
             </Text>
           </View>
-          {repairButton(agent)}
+          {repairButton(agent, phoneOnline)}
           {connectionDetails(agent, palette)}
         </View>
       )}
@@ -114,12 +129,12 @@ export default function ConnectionDetailsScreen() {
   );
 }
 
-function repairButton(agent: Agent) {
+function repairButton(agent: Agent, phoneOnline: boolean) {
   const repair = connectionRepair(agent);
   if (repair === undefined) return null;
-  return (
-    <PrimaryButton label={repair.label} accessibilityHint={repair.hint} onPress={repair.open} />
-  );
+  // The one cyan action only when something needs repairing; a healthy connection gets a quiet one.
+  const Button = connectionState(agent, phoneOnline) === 'ready' ? GhostButton : PrimaryButton;
+  return <Button label={repair.label} accessibilityHint={repair.hint} onPress={repair.open} />;
 }
 
 function connectionDetails(agent: Agent, palette: Palette) {

@@ -3,8 +3,8 @@ import { File } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, Linking, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, AppState, Image, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { canEditAgent, VIEW_ONLY_AGENT_NOTE } from '@/agents/shared';
 import { apiErrorCopy, twringApi, type ErrorCopy } from '@/api';
@@ -17,6 +17,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { goBack, Screen } from '@/components/Screen';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { useResource } from '@/hooks/useResource';
+import { photosBlocked } from '@/platform/photo-library';
 import { space, type, usePalette, radius } from '@/theme/tokens';
 
 export const PHOTOS_DENIED_COPY = "Twring can't open your photos. Allow photo access in Settings.";
@@ -54,13 +55,20 @@ export default function EditAgentScreen() {
     else goBack();
   };
 
+  // Back from Settings: the person may have allowed photos, so look again or drop the notice.
+  useEffect(() => {
+    if (!photosDenied) return;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      void photosBlocked().then(setPhotosDenied, () => setPhotosDenied(false));
+    });
+    return () => subscription.remove();
+  }, [photosDenied]);
+
   async function choosePhoto() {
     try {
-      let permission = await ImagePicker.getMediaLibraryPermissionsAsync();
-      if (!permission.granted && permission.canAskAgain) {
-        permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      }
-      if (!permission.granted) {
+      // Android's picker needs no permission; iOS only blocks once it will not ask again.
+      if (await photosBlocked()) {
         setPhotosDenied(true);
         return;
       }
@@ -174,6 +182,14 @@ export default function EditAgentScreen() {
                 onPress={() => setPhoto(current?.avatar_version ? { kind: 'remove' } : undefined)}
               />
             )}
+            {photosDenied && (
+              <View accessibilityLiveRegion="polite" style={styles.denied}>
+                <Text style={[type.body, { color: palette.textSecondary }]}>
+                  {PHOTOS_DENIED_COPY}
+                </Text>
+                <GhostButton label="Open settings" onPress={() => void Linking.openSettings()} />
+              </View>
+            )}
           </View>
           <Field
             label="Name"
@@ -184,14 +200,6 @@ export default function EditAgentScreen() {
             autoCorrect={false}
             error={validName.success ? undefined : 'Enter a name of up to 60 characters.'}
           />
-          {photosDenied && (
-            <View style={styles.denied}>
-              <Text style={[type.body, { color: palette.textSecondary }]}>
-                {PHOTOS_DENIED_COPY}
-              </Text>
-              <GhostButton label="Open settings" onPress={() => void Linking.openSettings()} />
-            </View>
-          )}
           {error && <ErrorNotice error={error} />}
         </View>
       )}

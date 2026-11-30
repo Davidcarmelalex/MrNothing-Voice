@@ -34,6 +34,7 @@ vi.mock('react', async (importOriginal) => {
   return {
     ...actual,
     useCallback: (fn: unknown) => fn,
+    useEffect: () => undefined,
     useState: (initial: unknown) => {
       const slot = mocks.cursor++;
       if (!(slot in mocks.state)) mocks.state[slot] = initial;
@@ -68,6 +69,7 @@ vi.mock('expo-haptics', () => ({
 vi.mock('expo-file-system', () => ({ File: class {} }));
 vi.mock('expo-image-manipulator', () => ({}));
 vi.mock('expo-image-picker', () => ({}));
+vi.mock('@/platform/photo-library', () => ({ photosBlocked: () => Promise.resolve(false) }));
 vi.mock('@/agents/voice-groups', () => ({
   savedVoiceLabel: () => 'Aria',
   DEFAULT_VOICE_LABEL: 'Default voice',
@@ -89,7 +91,8 @@ vi.mock('@/agents/ai-app', () => ({
   removeAiAppCopy: () => '',
   showComputerCallHint: () => false,
 }));
-vi.mock('@/agents/labels', () => ({
+vi.mock('@/agents/labels', async () => ({
+  connectionState: (await import('./labels')).connectionState,
   agentStatusFor: () => ({ label: 'Online', tone: 'ok' }),
   connectionSummary: () => 'On your computer · Ready, tested today',
   formatWhen: () => 'now',
@@ -282,24 +285,25 @@ describe('agent detail screen', () => {
     expect(names(render())).not.toContain('Connection details');
   });
 
-  it('the connection page shows method and Pair again, not a computer address', async () => {
+  it('the connection page shows method and key, not a computer address', async () => {
     mocks.resource.data = agent;
     const out = names((await screen('connection'))());
-    expect(out).toEqual(expect.arrayContaining(['Pair again', 'Connection method', 'Key']));
+    expect(out).toEqual(expect.arrayContaining(['Connection method', 'Key']));
     expect(out).not.toContain('Edit connection');
     // A computer agent's internal connector address is not shown.
     expect(out).not.toContain('Address');
   });
 
-  it('the connection page picks one repair by kind', async () => {
+  it('the connection page picks one repair by kind, and none for a computer only offline', async () => {
     const repairOf = async (extra: object) => {
       mocks.resource.data = { ...agent, ...extra };
       return names((await screen('connection'))()).filter((n) =>
-        ['Pair again', 'Edit web address', 'Reconnect the app'].includes(n),
+        ['Pair again', 'Change web address or key', 'Reconnect the app'].includes(n),
       );
     };
-    expect(await repairOf({})).toEqual(['Pair again']);
-    expect(await repairOf({ protocol: 'openai-chat' })).toEqual(['Edit web address']);
+    expect(await repairOf({ connector_online: false })).toEqual([]);
+    expect(await repairOf({ connector_removed: true })).toEqual(['Pair again']);
+    expect(await repairOf({ protocol: 'openai-chat' })).toEqual(['Change web address or key']);
     expect(await repairOf({ protocol: 'mcp-app' })).toEqual(['Reconnect the app']);
   });
 
@@ -308,11 +312,11 @@ describe('agent detail screen', () => {
       mocks.resource.data = { ...agent, ...extra };
       const tree = (await screen('connection'))();
       elements(tree)
-        .find((e) => e.type === 'PrimaryButton')!
+        .find((e) => e.type === 'PrimaryButton' || e.type === 'GhostButton')!
         .props.onPress?.();
     };
     vi.mocked(router.push).mockClear();
-    await press({});
+    await press({ connector_removed: true });
     expect(router.push).toHaveBeenLastCalledWith({
       pathname: '/connect',
       params: { where: 'computer' },
@@ -326,26 +330,52 @@ describe('agent detail screen', () => {
     expect(router.push).toHaveBeenLastCalledWith('/settings/connected-apps');
   });
 
-  it('the connection page says the plain sentence for each state', async () => {
+  it('the repair is the cyan button only when something needs repairing', async () => {
+    const kind = async (extra: object) => {
+      mocks.resource.data = { ...agent, ...extra };
+      const tree = (await screen('connection'))();
+      return elements(tree)
+        .filter((e) => e.type === 'PrimaryButton' || e.type === 'GhostButton')
+        .map((e) => e.type);
+    };
+    expect(await kind({ protocol: 'openai-chat', status: 'failing' })).toEqual(['PrimaryButton']);
+    expect(await kind({ protocol: 'openai-chat', status: 'ok' })).toEqual(['GhostButton']);
+  });
+
+  it('the connection page says one plain sentence per state, matching the headline state', async () => {
     const say = async (extra: object) => {
       mocks.resource.data = { ...agent, ...extra };
       return everything((await screen('connection'))());
     };
-    expect(await say({ connector_online: false })).toContain("Twring can't reach your computer");
+    expect(await say({ connector_online: false })).toContain(
+      "Twring can't reach your computer. Make sure it's on and Twring is running there.",
+    );
+    expect(await say({ connector_removed: true })).toContain(
+      'This computer was removed. Pair it again to keep using this agent.',
+    );
+    expect(await say({ connector_removed: true, can_edit: false })).toContain(
+      "Twring can't reach this computer. Ask its owner to check it.",
+    );
+    expect(await say({ connector_removed: true, can_edit: false })).not.toContain('Pair');
     expect(await say({ protocol: 'cord-rest', status: 'failing' })).toContain(
       "couldn't reach this agent's web address",
     );
     expect(await say({ protocol: 'mcp-app' })).toContain(
       'connects to Twring from its own settings',
     );
-    expect(await say({ connector_online: true })).toContain('Everything is working.');
+    expect(await say({ protocol: 'cord-rest', status: 'untested' })).toContain(
+      'Test this agent from its page to check it.',
+    );
+    expect(await say({ connector_online: true, status: 'ok' })).toContain('Everything is working.');
+    mocks.phoneOnline = false;
+    expect(await say({})).toContain('Connect your phone to the internet to check this agent.');
   });
 
   it('the connection page has no repair when can_edit is false', async () => {
     mocks.resource.data = { ...agent, can_edit: false, protocol: 'openai-chat' };
     const out = names((await screen('connection'))());
     expect(out).toContain('Connection method');
-    expect(out).not.toContain('Edit web address');
+    expect(out).not.toContain('Change web address or key');
     expect(out).not.toContain('Address');
   });
 
