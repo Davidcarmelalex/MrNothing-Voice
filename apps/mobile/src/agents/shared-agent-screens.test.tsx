@@ -15,7 +15,13 @@ const mocks = vi.hoisted(() => {
     loading: false,
     refreshing: false,
   };
-  return { state: [] as unknown[], cursor: 0, resource, phoneOnline: true };
+  return {
+    state: [] as unknown[],
+    cursor: 0,
+    resource,
+    phoneOnline: true,
+    exporter: {},
+  };
 });
 
 vi.mock('react', async (importOriginal) => {
@@ -55,6 +61,7 @@ vi.mock('expo-image-manipulator', () => ({}));
 vi.mock('expo-image-picker', () => ({}));
 vi.mock('@/agents/voice-groups', () => ({
   savedVoiceLabel: () => 'Aria',
+  DEFAULT_VOICE_LABEL: 'Default voice',
   pickerSelection: () => undefined,
   savedVoiceMissing: () => false,
   voiceGroups: () => [],
@@ -75,8 +82,15 @@ vi.mock('@/agents/ai-app', () => ({
 }));
 vi.mock('@/agents/labels', () => ({
   agentStatusFor: () => ({ label: 'Online', tone: 'ok' }),
+  connectionSummary: () => 'On your computer · Ready, tested today',
   formatWhen: () => 'now',
-  historyRow: () => ({}),
+  historyRow: (call: { call_id: string }) => ({
+    key: call.call_id,
+    when: 'now',
+    duration: '0:10',
+    outcome: 'Ended',
+    accessibilityLabel: `Home agent, now, ${call.call_id}`,
+  }),
   protocolLabel: () => 'Computer',
 }));
 vi.mock('@/net/load-notices', async () => ({
@@ -106,7 +120,7 @@ vi.mock('@/threads/chats', () => ({
   useChatList: () => ({ available: true, threads: [], refresh: () => undefined }),
 }));
 vi.mock('@/threads/useChatExport', () => ({
-  useChatExport: () => ({ start: () => undefined, cancel: () => undefined }),
+  useChatExport: () => ({ start: () => undefined, cancel: () => undefined, ...mocks.exporter }),
 }));
 vi.mock('@/theme/tokens', () => ({
   usePalette: () => ({}),
@@ -120,6 +134,7 @@ for (const name of [
   'Avatar',
   'CallPill',
   'ComputerCallHint',
+  'ConfirmSheet',
   'ErrorNotice',
   'GhostButton',
   'IconButton',
@@ -142,6 +157,8 @@ vi.mock('@/components/Screen', () => ({ Screen: 'Screen', goBack: () => undefine
 vi.mock('@/components/OfflineHelp', () => ({ OfflineHelp: 'OfflineHelp' }));
 vi.mock('@/components/PrivateChatsRow', () => ({ PrivateChatsRow: 'PrivateChatsRow' }));
 
+import { callAgent } from '@/call/call-agent';
+import { router } from 'expo-router';
 import { SHARED_AGENT_NOTE, VIEW_ONLY_AGENT_NOTE } from './shared';
 
 type Props = {
@@ -153,6 +170,9 @@ type Props = {
   footer?: ReactNode;
   headerRight?: ReactNode;
   onPress?: () => void;
+  title?: string;
+  value?: string;
+  confirmLabel?: string;
 };
 function elements(node: ReactNode): ReactElement<Props>[] {
   if (!isValidElement(node)) return [];
@@ -195,7 +215,14 @@ async function screen(file: keyof typeof screens): Promise<() => ReactElement> {
   };
 }
 
+function groupTitles(tree: ReactElement): string[] {
+  return elements(tree)
+    .filter((e) => e.type === 'SettingsGroup')
+    .map((e) => e.props.title as string);
+}
+
 beforeEach(() => {
+  mocks.exporter = {};
   mocks.state = [];
   mocks.resource.data = undefined;
   mocks.phoneOnline = true;
@@ -211,10 +238,10 @@ describe('agent detail screen', () => {
     const out = names((await screen('index'))());
     expect(out).toEqual(
       expect.arrayContaining([
-        'Edit agent',
+        'Edit Home agent',
         'Voice',
         'Words to recognise',
-        'Connection details',
+        'Connection',
         'Photos and files',
         'Delete agent',
       ]),
@@ -227,7 +254,8 @@ describe('agent detail screen', () => {
     const render = await screen('index');
     expect(names(render())).not.toContain('Edit connection');
     expect(names(render())).not.toContain('Connection method');
-    expect(names(render())).toContain('Connection details');
+    expect(names(render())).toContain('Connection');
+    expect(names(render())).not.toContain('Connection details');
   });
 
   it('the connection page shows method and Edit connection, not a computer address', async () => {
@@ -251,7 +279,7 @@ describe('agent detail screen', () => {
     const tree = (await screen('index'))();
     const out = names(tree);
     for (const gone of [
-      'Edit agent',
+      'Edit Home agent',
       'Voice',
       'Words to recognise',
       'Edit connection',
@@ -281,7 +309,104 @@ describe('agent detail screen', () => {
     detail({ shared: true });
     const tree = (await screen('index'))();
     expect(everything(tree)).toContain(SHARED_AGENT_NOTE);
-    expect(names(tree)).toContain('Edit agent');
+    expect(names(tree)).toContain('Edit Home agent');
+  });
+
+  it('orders the groups: voice and words, calls, chat, connection with Delete last', async () => {
+    detail({});
+    const tree = (await screen('index'))();
+    expect(groupTitles(tree)).toEqual(['Voice and words', 'Calls', 'Chat', 'Connection']);
+    const group = (title: string) =>
+      elements(tree).find((e) => e.type === 'SettingsGroup' && e.props.title === title)!;
+    expect(names(group('Connection'))).toEqual(['Connection', 'Delete agent']);
+    expect(names(group('Chat')).at(-1)).toBe('Clear chat');
+  });
+
+  it('shows one Connection row with the summary, for an AI app too', async () => {
+    detail({ protocol: 'mcp-app' });
+    const rows = elements((await screen('index'))()).filter(
+      (e) => e.type === 'SettingsRow' && e.props.label === 'Connection',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.props.value).toBe('On your computer · Ready, tested today');
+    rows[0]?.props.onPress?.();
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/agents/[id]/connection',
+      params: { id: 'a1' },
+    });
+  });
+
+  it('the identity opens Edit for an editable agent and Call stays outside it', async () => {
+    detail({});
+    const tree = elements((await screen('index'))());
+    const edit = tree.find((e) => e.props.accessibilityLabel === 'Edit Home agent')!;
+    expect(elements(edit).map((e) => e.type)).not.toContain('CallPill');
+    edit.props.onPress?.();
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/agents/[id]/edit',
+      params: { id: 'a1' },
+    });
+  });
+
+  it('a view-only agent has no identity edit', async () => {
+    detail({ can_edit: false, shared: true });
+    expect(names((await screen('index'))()).some((n) => n.startsWith('Edit '))).toBe(false);
+  });
+
+  it('shows Default voice, never the voice id, when the voice list is unavailable', async () => {
+    mocks.resource.data = { agent, calls: [], voiceLabel: undefined };
+    const tree = elements((await screen('index'))());
+    expect(tree.find((e) => e.props.label === 'Voice')?.props.value).toBe('Default voice');
+  });
+
+  it('shows the last 5 calls as rows that call again, and No calls yet with none', async () => {
+    const calls = Array.from({ length: 7 }, (_, i) => ({ call_id: `c${i}`, agent_id: 'a1' }));
+    mocks.resource.data = { agent, calls, voiceLabel: 'Aria' };
+    const render = await screen('index');
+    const rows = elements(render()).filter((e) =>
+      e.props.accessibilityLabel?.startsWith('Call Home agent again'),
+    );
+    expect(rows).toHaveLength(5);
+    rows[0]?.props.onPress?.();
+    expect(callAgent).toHaveBeenCalledTimes(1);
+    mocks.state = [];
+    mocks.resource.data = { agent, calls: [], voiceLabel: 'Aria' };
+    expect(everything(render())).toContain('No calls yet');
+  });
+
+  it('disables the call rows when the computer is offline', async () => {
+    mocks.resource.data = {
+      agent: { ...agent, connector_online: false },
+      calls: [{ call_id: 'c0', agent_id: 'a1' }],
+      voiceLabel: 'Aria',
+    };
+    const rows = elements((await screen('index'))()).filter((e) =>
+      e.props.accessibilityLabel?.startsWith('Call Home agent again'),
+    );
+    expect(rows[0]?.props.disabled).toBe(true);
+  });
+
+  it('puts the export error right after the Export row, inside the Chat group', async () => {
+    detail({});
+    mocks.exporter = { error: { message: 'No', retryable: true } };
+    const tree = elements((await screen('index'))());
+    const chat = tree.find((e) => e.type === 'SettingsGroup' && e.props.title === 'Chat')!;
+    const kids = Children.toArray(chat.props.children).filter(
+      isValidElement,
+    ) as ReactElement<Props>[];
+    const at = kids.findIndex((e) => e.props.label === 'Export chat');
+    expect(at).toBeGreaterThan(-1);
+    expect(kids[at + 1]?.type).toBe('ErrorNotice');
+  });
+
+  it('confirms Clear, Delete and Start new with ConfirmSheet, never an Alert', async () => {
+    detail({});
+    const sheets = elements((await screen('index'))()).filter((e) => e.type === 'ConfirmSheet');
+    expect(sheets.map((e) => e.props.confirmLabel)).toEqual([
+      'Clear chat',
+      'Delete',
+      'Start new conversation',
+    ]);
   });
 });
 

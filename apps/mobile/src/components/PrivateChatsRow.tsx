@@ -1,6 +1,6 @@
 import type { Agent } from '@twring/contracts';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { twringApi } from '@/api';
@@ -29,12 +29,15 @@ export function PrivateChatsRow({
   agent,
   isPrivate,
   ask,
+  inGroup = false,
   onTurnedOn,
 }: {
   agent: Pick<Agent, 'id' | 'name' | 'protocol' | 'endpoint_url'>;
   isPrivate: boolean;
   /** Back from pairing: open the confirmation at once. */
   ask: boolean;
+  /** Rows only, for a group the caller already draws (the agent page's Chat group). */
+  inGroup?: boolean;
   onTurnedOn: () => void;
 }) {
   const palette = usePalette();
@@ -97,8 +100,9 @@ export function PrivateChatsRow({
     }
   };
 
+  const Wrap = inGroup ? Fragment : PrivacyGroup;
   return (
-    <SettingsGroup title="Privacy">
+    <Wrap>
       {isPrivate ? (
         <SettingsRow label="Private chats" value="On" />
       ) : (
@@ -114,7 +118,7 @@ export function PrivateChatsRow({
       <SettingsRow
         label="Devices"
         accessibilityHint="Shows the phones and computers that can read private chats"
-        divider={false}
+        divider={inGroup}
         onPress={() => router.push('/private/devices')}
       />
       <Sheet
@@ -132,8 +136,12 @@ export function PrivateChatsRow({
           <GhostButton label="Cancel" disabled={busy} onPress={() => setVisible(false)} />
         </View>
       </Sheet>
-    </SettingsGroup>
+    </Wrap>
   );
+}
+
+function PrivacyGroup({ children }: { children: ReactNode }) {
+  return <SettingsGroup title="Privacy">{children}</SettingsGroup>;
 }
 
 const styles = StyleSheet.create({ sheet: { gap: 14 } });
