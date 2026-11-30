@@ -100,8 +100,10 @@ export default function AgentsScreen() {
       rememberOnboardingSeen(userId);
     }
   }, [agents.data, agents.stale, firstRunSeen, userId]);
+  useEffect(() => {
+    if (!mobileEnv.ok) console.warn('[twring] missing configuration', mobileEnv.issues.join('; '));
+  }, []);
   if (!mobileEnv.ok) {
-    console.warn('[twring] missing configuration', mobileEnv.issues.join('; '));
     return (
       <Screen title="Twring">
         <Text style={[type.body, { color: palette.textPrimary }]}>{BROKEN_BUILD}</Text>
@@ -240,7 +242,7 @@ export default function AgentsScreen() {
                       router.push({ pathname: '/agents/[id]', params: { id: agent.id } })
                     }
                   />
-                ) : (
+                ) : chats.available ? (
                   <IconButton
                     icon="chat"
                     size={40}
@@ -249,7 +251,7 @@ export default function AgentsScreen() {
                       router.push({ pathname: '/chats/[agentId]', params: { agentId: agent.id } })
                     }
                   />
-                )
+                ) : undefined
               }
             />
           );
