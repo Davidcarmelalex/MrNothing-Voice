@@ -157,8 +157,14 @@ export function Composer({
       [recorder],
     ),
   );
+  // Starting takes a moment (permission, audio mode). A second tap in that time would prepare
+  // the recorder twice, which expo-audio refuses (TWRING-APP-8), so it is ignored.
+  const starting = useRef(false);
   const start = async () => {
+    if (starting.current || active.current) return;
+    starting.current = true;
     let stage = 'voice_permission';
+    let prepared = false;
     try {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) {
@@ -170,6 +176,7 @@ export function Composer({
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       stage = 'voice_prepare';
       await recorder.prepareToRecordAsync();
+      prepared = true;
       stopped.current = false;
       autoStopped.current = false;
       started.current = Date.now();
@@ -181,9 +188,13 @@ export function Composer({
     } catch (error) {
       reportClientError(stage, error);
       setNote("Couldn't record the voice note. Try again.");
+      // A recorder left prepared refuses every later start: release it so "Try again" works.
+      if (prepared) await recorder.stop().catch(() => undefined);
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
         (reason: unknown) => reportClientError('voice_audio_reset', reason),
       );
+    } finally {
+      starting.current = false;
     }
   };
   return (
