@@ -533,6 +533,9 @@ export class ChatController {
   forgetSearch(): Promise<void> {
     // Private chats hand search only what is new, so a wiped search starts again from scratch.
     this.opened.clear();
+    // A fill still running would save its page after the wipe: stop it, as a sign-out does.
+    this.filling.abort();
+    this.filling = new AbortController();
     return this.search.wipe();
   }
 

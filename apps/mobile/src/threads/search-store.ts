@@ -82,64 +82,98 @@ export function sqliteSearchStore(scope: string): SearchStore {
     return opening;
   };
 
+  // Closing the copy while a statement still runs aborts the app natively (TWRING-APP-9, a
+  // sign-out during background filling). So a wipe waits for running work, and work asked for
+  // during a wipe starts only once the file is gone.
+  const running = new Set<Promise<unknown>>();
+  let wiping: Promise<void> | undefined;
+  const withDb = async <T>(
+    work: (opened: { db: SQLite.SQLiteDatabase; fts: boolean }) => Promise<T>,
+  ) => {
+    while (wiping) await wiping;
+    const task = open().then(work);
+    running.add(task);
+    try {
+      return await task;
+    } finally {
+      running.delete(task);
+    }
+  };
+
   return {
-    async upsert(rows) {
-      const { db } = await open();
-      await db.withTransactionAsync(async () => {
-        for (const row of rows)
-          await db.runAsync(
-            `INSERT INTO messages (id, agent_id, role, text, created_at, seq) VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET text = excluded.text, role = excluded.role,
-               created_at = excluded.created_at, seq = excluded.seq
-             WHERE messages.text IS NOT excluded.text OR messages.seq IS NOT excluded.seq`,
-            [row.id, row.agentId, row.role, row.text, row.createdAt, row.seq],
-          );
-      });
-    },
-    async remove(ids) {
-      const { db } = await open();
-      await db.withTransactionAsync(async () => {
-        for (const id of ids) await db.runAsync('DELETE FROM messages WHERE id = ?', [id]);
-      });
-    },
-    async removeAgent(agentId) {
-      const { db } = await open();
-      await db.runAsync('DELETE FROM messages WHERE agent_id = ?', [agentId]);
-      await db.runAsync('DELETE FROM complete WHERE agent_id = ?', [agentId]);
-    },
-    async wipe() {
-      const current = opening;
-      opening = undefined;
-      if (current) await current.then(({ db }) => db.closeAsync()).catch(() => undefined);
-      await removeDatabase(name);
-    },
-    async search(terms, limit) {
-      const { db, fts } = await open();
-      const rows = fts
-        ? await db.getAllAsync<Row>(
-            `SELECT m.id, m.agent_id, m.role, m.text, m.created_at, m.seq
-             FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid
-             WHERE messages_fts MATCH ? ORDER BY m.created_at DESC, m.seq DESC LIMIT ?`,
-            [terms.map(ftsTerm).join(' '), limit],
-          )
-        : await db.getAllAsync<Row>(
-            `SELECT id, agent_id, role, text, created_at, seq FROM messages
-             WHERE ${terms.map(() => "lower(text) LIKE ? ESCAPE '\\'").join(' AND ')}
-             ORDER BY created_at DESC, seq DESC LIMIT ?`,
-            [...terms.map(likeTerm), limit],
-          );
-      return rows.map(toRow).sort(newestFirst);
-    },
-    async isComplete(agentId) {
-      const { db } = await open();
-      return (
-        (await db.getFirstAsync('SELECT agent_id FROM complete WHERE agent_id = ?', [agentId])) !==
-        null
+    upsert(rows) {
+      return withDb(({ db }) =>
+        db.withTransactionAsync(async () => {
+          for (const row of rows)
+            await db.runAsync(
+              `INSERT INTO messages (id, agent_id, role, text, created_at, seq) VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET text = excluded.text, role = excluded.role,
+                 created_at = excluded.created_at, seq = excluded.seq
+               WHERE messages.text IS NOT excluded.text OR messages.seq IS NOT excluded.seq`,
+              [row.id, row.agentId, row.role, row.text, row.createdAt, row.seq],
+            );
+        }),
       );
     },
-    async setComplete(agentId) {
-      const { db } = await open();
-      await db.runAsync('INSERT OR IGNORE INTO complete (agent_id) VALUES (?)', [agentId]);
+    remove(ids) {
+      return withDb(({ db }) =>
+        db.withTransactionAsync(async () => {
+          for (const id of ids) await db.runAsync('DELETE FROM messages WHERE id = ?', [id]);
+        }),
+      );
+    },
+    removeAgent(agentId) {
+      return withDb(async ({ db }) => {
+        await db.runAsync('DELETE FROM messages WHERE agent_id = ?', [agentId]);
+        await db.runAsync('DELETE FROM complete WHERE agent_id = ?', [agentId]);
+      });
+    },
+    async wipe() {
+      while (wiping) await wiping;
+      const done = (async () => {
+        await Promise.allSettled([...running]);
+        const current = opening;
+        opening = undefined;
+        if (current) await current.then(({ db }) => db.closeAsync()).catch(() => undefined);
+        await removeDatabase(name);
+      })();
+      wiping = done;
+      try {
+        await done;
+      } finally {
+        if (wiping === done) wiping = undefined;
+      }
+    },
+    search(terms, limit) {
+      return withDb(async ({ db, fts }) => {
+        const rows = fts
+          ? await db.getAllAsync<Row>(
+              `SELECT m.id, m.agent_id, m.role, m.text, m.created_at, m.seq
+               FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid
+               WHERE messages_fts MATCH ? ORDER BY m.created_at DESC, m.seq DESC LIMIT ?`,
+              [terms.map(ftsTerm).join(' '), limit],
+            )
+          : await db.getAllAsync<Row>(
+              `SELECT id, agent_id, role, text, created_at, seq FROM messages
+               WHERE ${terms.map(() => "lower(text) LIKE ? ESCAPE '\\'").join(' AND ')}
+               ORDER BY created_at DESC, seq DESC LIMIT ?`,
+              [...terms.map(likeTerm), limit],
+            );
+        return rows.map(toRow).sort(newestFirst);
+      });
+    },
+    isComplete(agentId) {
+      return withDb(
+        async ({ db }) =>
+          (await db.getFirstAsync('SELECT agent_id FROM complete WHERE agent_id = ?', [
+            agentId,
+          ])) !== null,
+      );
+    },
+    setComplete(agentId) {
+      return withDb(async ({ db }) => {
+        await db.runAsync('INSERT OR IGNORE INTO complete (agent_id) VALUES (?)', [agentId]);
+      });
     },
   };
 }
