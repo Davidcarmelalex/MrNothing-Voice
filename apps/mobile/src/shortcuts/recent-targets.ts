@@ -33,6 +33,11 @@ export function recentCallTargets(
   return picked;
 }
 
+/** An empty agent list (no api yet, or not loaded) must not replace shortcuts already set. */
+export function canPublishShortcuts(agents: readonly Agent[] | undefined): boolean {
+  return agents !== undefined && agents.length > 0;
+}
+
 export function shortcutsKey(targets: readonly ShortcutTarget[]): string {
   return targets.map((target) => `${target.agentId}:${target.name}`).join('|');
 }

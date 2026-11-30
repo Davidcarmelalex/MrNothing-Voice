@@ -2,7 +2,12 @@ import type { Agent } from '@twring/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { HistoryEntry } from '../ring/protocol';
-import { recentCallTargets, shortcutAction, shortcutsKey } from './recent-targets';
+import {
+  canPublishShortcuts,
+  recentCallTargets,
+  shortcutAction,
+  shortcutsKey,
+} from './recent-targets';
 
 const agent = (id: string, over: Partial<Agent> = {}) =>
   ({
@@ -56,6 +61,14 @@ describe('recentCallTargets', () => {
     const t = [{ agentId: A.id, name: A.name }];
     expect(shortcutsKey(t)).toBe(shortcutsKey([...t]));
     expect(shortcutsKey(t)).not.toBe(shortcutsKey([{ agentId: A.id, name: 'Renamed' }]));
+  });
+});
+
+describe('canPublishShortcuts', () => {
+  it('never publishes from an empty or missing agent list', () => {
+    expect(canPublishShortcuts(undefined)).toBe(false);
+    expect(canPublishShortcuts([])).toBe(false);
+    expect(canPublishShortcuts([A])).toBe(true);
   });
 });
 

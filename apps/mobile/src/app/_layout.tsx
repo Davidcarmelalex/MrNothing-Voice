@@ -4,7 +4,7 @@ import { useQuickActionRouting } from 'expo-quick-actions/router';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LogBox, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -18,6 +18,7 @@ import { useSlowStart } from '@/hooks/slow-start';
 import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
 import { callBackgroundService } from '@/platform/call-service';
+import { clearShortcutsOnAccountChange } from '@/platform/shortcuts';
 import { ringState, useRingCoordinator } from '@/ring/service';
 import { watchServerIdentity } from '@/servers/switching';
 import { FONT_ASSETS } from '@/theme/fonts';
@@ -106,6 +107,11 @@ function RootLayout() {
   // Crash reports carry only a hash of the signed-in user.
   const userId = auth.status === 'signed_in' ? auth.userId : undefined;
   useEffect(() => setCrashUser(userId), [userId]);
+  const lastUserId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    clearShortcutsOnAccountChange(lastUserId.current, userId);
+    if (userId !== undefined) lastUserId.current = userId;
+  }, [userId]);
 
   // Agents can ring this phone while a member is signed in. Signed out or while Twring is full, they
   // cannot; while sign-in or access is still read, the last account stays as it is.

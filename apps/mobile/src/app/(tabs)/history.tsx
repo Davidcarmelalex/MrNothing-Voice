@@ -30,6 +30,7 @@ import {
 } from '@/ring/history';
 import type { HistoryEntry } from '@/ring/protocol';
 import { parseCallBack } from '@/ring/missed';
+import { canPublishShortcuts } from '@/shortcuts/recent-targets';
 import { publishRecentShortcuts } from '@/platform/shortcuts';
 import { markMissedSeen, setMissedEntries } from '@/ring/missed-seen';
 import { useFocusRefresh } from '@/hooks/foreground';
@@ -67,7 +68,9 @@ export default function HistoryScreen() {
   );
   useEffect(() => {
     if (history.data) setMissedEntries(history.data);
-    if (history.data && agents.data) publishRecentShortcuts(history.data, agents.data);
+    // An empty list (no api yet) must not wipe the shortcuts that are already set.
+    if (history.data && agents.data && canPublishShortcuts(agents.data))
+      publishRecentShortcuts(history.data, agents.data);
   }, [history.data, agents.data]);
   const avatarVersion = (agentId: string) =>
     agents.data?.find((agent) => agent.id === agentId)?.avatar_version;
