@@ -714,6 +714,7 @@ function FinishedCall({
     failed: failed !== undefined,
     retryable: failed?.retryable === true,
     demo,
+    demoRefused: failed?.code === 'DEMO_LIMIT_REACHED' || failed?.code === 'DEMO_UNAVAILABLE',
     lost: lostCall(call, view.connectedAt),
   });
   const run = (does: FinishedAction['does']) => {
@@ -787,11 +788,13 @@ function FinishedCall({
           {failed !== undefined && (
             <>
               <Text style={[type.body, styles.outcomeDetail]}>{failed.message}</Text>
-              <Text
-                selectable
-                accessibilityLabel={`Reference code ${reference(failed)}`}
-                style={[type.caption, styles.outcomeCode]}
-              >{`Reference: ${reference(failed)}`}</Text>
+              {!NO_REFERENCE.has(failed.code) && (
+                <Text
+                  selectable
+                  accessibilityLabel={`Reference code ${reference(failed)}`}
+                  style={[type.caption, styles.outcomeCode]}
+                >{`Reference: ${reference(failed)}`}</Text>
+              )}
               {failed.code === 'AGENT_OFFLINE' && (
                 <OfflineHelp
                   protocol={protocol ?? 'cord-connector'}
@@ -1031,6 +1034,13 @@ function replyLabel(reply: { text: string; final: boolean }, speaking: boolean):
   const readable = readableReply(reply.text, reply.final && !speaking);
   return readable === '' ? 'Agent' : `Agent: ${readable}`;
 }
+
+/** Refusals that are not faults: nothing for support to look up, so no Reference line. */
+const NO_REFERENCE: ReadonlySet<string> = new Set([
+  'DEMO_LIMIT_REACHED',
+  'DEMO_UNAVAILABLE',
+  'CALL_RATE_LIMITED',
+]);
 
 /** The failure's code and server reference, for support. */
 function reference(failed: { code: string; correlationId?: string }): string {

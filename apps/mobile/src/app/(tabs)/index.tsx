@@ -12,14 +12,15 @@ import { Avatar } from '@/components/Avatar';
 import { TwringLockup } from '@/components/Brand';
 import { CallButton } from '@/components/CallButton';
 import { ErrorNotice } from '@/components/ErrorNotice';
+import { HelpButton } from '@/components/HelpButton';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 import { ListRow } from '@/components/ListRow';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
 import { Skeleton } from '@/components/Skeleton';
-import { TextButton } from '@/components/TextButton';
 import { mobileEnv } from '@/config/env';
+import { demoExhausted, demoLine, demoOff, useDemoLine } from '@/demo/demo-line';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { STATUS_POLL_MS, useResource } from '@/hooks/useResource';
 import {
@@ -39,6 +40,7 @@ import { useUnseenMissed } from '@/ring/use-missed';
 import { radius, space, type, usePalette } from '@/theme/tokens';
 import { useChatList } from '@/threads/chats';
 import { sortChatAgents } from '@/threads/presentation';
+import { demoBackPhrase } from '@/usage/copy';
 
 const savedAgents = agentCache();
 
@@ -65,8 +67,21 @@ function useMissedRefresh(): void {
   });
 }
 
+/** Reads whether the demo line is on and how many calls are left; a failed read changes nothing. */
+function useDemoRefresh(): void {
+  useFocusRefresh(() => {
+    const api = twringApi();
+    if (!api) return;
+    const controller = new AbortController();
+    void demoLine.load(api, controller.signal);
+    return () => controller.abort();
+  });
+}
+
 export default function AgentsScreen() {
   const palette = usePalette();
+  const demo = useDemoLine();
+  useDemoRefresh();
   const load = useCallback(
     (signal: AbortSignal) => twringApi()?.listAgents(signal) ?? Promise.resolve<Agent[]>([]),
     [],
@@ -178,19 +193,27 @@ export default function AgentsScreen() {
             : 'No agents yet. Connect one to start a chat or call.'}
         </Text>
       )}
-      {empty && (
+      {empty && !demoOff(demo) && (
         <ListRow
           avatar={<Avatar id={DEMO_TARGET.agentId} name={DEMO_TARGET.name} size={48} online />}
           title={DEMO_TARGET.name}
-          line="Hear how a call feels. 2 minutes."
-          accessibilityLabel="Twring demo, hear how a call feels"
-          onPress={() => startCall(DEMO_TARGET)}
+          line={
+            demoExhausted(demo)
+              ? `Demo calls are back ${demoBackPhrase(typeof demo === 'string' ? undefined : demo.resetsAt, new Date())}`
+              : 'Hear how a call feels. 2 minutes.'
+          }
+          accessibilityLabel={
+            demoExhausted(demo) ? CONNECT_FIRST : 'Twring demo, hear how a call feels'
+          }
+          onPress={() => (demoExhausted(demo) ? router.push('/connect') : startCall(DEMO_TARGET))}
           right={
-            <CallButton
-              name={DEMO_TARGET.name}
-              variant="outline"
-              onPress={() => startCall(DEMO_TARGET)}
-            />
+            demoExhausted(demo) ? undefined : (
+              <CallButton
+                name={DEMO_TARGET.name}
+                variant="outline"
+                onPress={() => startCall(DEMO_TARGET)}
+              />
+            )
           }
         />
       )}
@@ -243,9 +266,8 @@ export default function AgentsScreen() {
                     }}
                   />
                 ) : row.action === 'help' ? (
-                  <TextButton
-                    label="Help"
-                    accessibilityLabel={`Help: ${agent.name} is offline`}
+                  <HelpButton
+                    name={agent.name}
                     onPress={() =>
                       router.push({ pathname: '/agents/[id]', params: { id: agent.id } })
                     }

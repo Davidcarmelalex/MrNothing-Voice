@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
+import { twringApi } from '@/api';
 import { useAuth } from '@/auth';
 import { startCall } from '@/call/start';
 import { TwringLockup } from '@/components/Brand';
@@ -11,6 +12,7 @@ import { Screen } from '@/components/Screen';
 import { SignatureLine } from '@/components/SignatureLine';
 import { StepHeader } from '@/components/StepHeader';
 import { TextButton } from '@/components/TextButton';
+import { demoLine, demoOff, useDemoLine } from '@/demo/demo-line';
 import type { ReadinessId, ReadinessRow } from '@/ring/readiness';
 import { useReadiness } from '@/ring/use-readiness';
 import { space, type, usePalette } from '@/theme/tokens';
@@ -28,10 +30,13 @@ import { firstRunUser, rememberOnboardingSeen } from './state';
 export function WelcomePage({
   onConnect,
   onDemo,
+  demoOn,
   onLater,
 }: {
   onConnect: () => void;
   onDemo: () => void;
+  /** False when the demo line is switched off: only "Connect my agent" is left. */
+  demoOn: boolean;
   onLater: () => void;
 }) {
   const palette = usePalette();
@@ -40,10 +45,12 @@ export function WelcomePage({
       footer={
         <View style={styles.footer}>
           <PrimaryButton label={WELCOME_COPY.connect} onPress={onConnect} />
-          <TextButton label={WELCOME_COPY.demo} onPress={onDemo} />
-          <Text style={[type.caption, styles.center, { color: palette.textTertiary }]}>
-            {WELCOME_COPY.caption}
-          </Text>
+          {demoOn && <TextButton label={WELCOME_COPY.demo} onPress={onDemo} />}
+          {demoOn && (
+            <Text style={[type.caption, styles.center, { color: palette.textTertiary }]}>
+              {WELCOME_COPY.caption}
+            </Text>
+          )}
           <TextButton label={WELCOME_COPY.later} onPress={onLater} />
         </View>
       }
@@ -89,6 +96,7 @@ export function RingStepPage({
 
 /** First run (spec 5.3): Welcome, then Step 1 of 3, then the demo or Connect (Step 2 of 3). */
 export function FirstRun() {
+  const demo = useDemoLine();
   const auth = useAuth();
   const userId = firstRunUser(auth);
   // R1: the connect screens Back to `/onboarding?step=ring`, which opens straight at Step 1.
@@ -97,6 +105,13 @@ export function FirstRun() {
     params.step === 'ring' ? 'connect' : undefined,
   );
   const readiness = useReadiness();
+  useEffect(() => {
+    const api = twringApi();
+    if (!api) return;
+    const controller = new AbortController();
+    void demoLine.load(api, controller.signal);
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (path === undefined) return;
@@ -112,6 +127,7 @@ export function FirstRun() {
       <WelcomePage
         onConnect={() => setPath('connect')}
         onDemo={() => setPath('demo')}
+        demoOn={!demoOff(demo)}
         onLater={() => {
           if (userId !== undefined) rememberOnboardingSeen(userId);
           router.replace('/');

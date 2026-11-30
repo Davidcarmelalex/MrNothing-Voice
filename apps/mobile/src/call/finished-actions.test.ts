@@ -36,6 +36,13 @@ describe('call ended actions', () => {
       'ghost:Done',
     ]);
   });
+  it('offers Connect your own agent when the demo line refuses a call', () => {
+    for (const retryable of [false, true]) {
+      expect(
+        labels({ ...base, failed: true, retryable, demoRefused: true } as typeof base),
+      ).toEqual(['primary:Connect your own agent', 'ghost:Done']);
+    }
+  });
   it('demo refusal offers connect, not call again', () => {
     expect(labels({ ...base, demo: true, failed: true })).toEqual([
       'primary:Connect your own agent',

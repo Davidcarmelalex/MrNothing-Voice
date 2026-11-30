@@ -51,6 +51,30 @@ export function serviceBusyMessage(
   return `Twring is very busy today. Try again ${when}at ${format(reset)}.`;
 }
 
+/** Says when the demo line is back: "at 5:30 am", "tomorrow at 5:30 am", or "tomorrow" if unknown. */
+export function demoBackPhrase(
+  resetsAt: Date | undefined,
+  now: Date = new Date(),
+  format: TimeFormatter = localTime,
+): string {
+  if (resetsAt === undefined || Number.isNaN(resetsAt.getTime())) return 'tomorrow';
+  const when = sameLocalDay(resetsAt, now) ? '' : 'tomorrow ';
+  return `${when}at ${format(resetsAt).toLowerCase()}`;
+}
+
+/** What the phone says when today's demo calls are used up (`demo_limit_reached`). */
+export function demoLimitMessage(
+  resetsAt: Date | undefined,
+  now: Date = new Date(),
+  format: TimeFormatter = localTime,
+): string {
+  return `You've used today's 3 demo calls. They're back ${demoBackPhrase(resetsAt, now, format)}.`;
+}
+
+/** What the phone says when the demo line is switched off (`demo_unavailable`). */
+export const DEMO_UNAVAILABLE_MESSAGE =
+  "The demo line isn't available right now. Connect your own agent to keep talking.";
+
 function minutes(seconds: number): string {
   const m = Math.floor(seconds / 60);
   return `${m} ${m === 1 ? 'minute' : 'minutes'}`;

@@ -10,7 +10,9 @@ import {
   MIC_STALL_REPORTS,
   type CallTelemetryEvent,
 } from './controller';
+import { demoExhausted, demoLine, demoOff } from '../demo/demo-line';
 import { feedbackFor } from './feedback';
+import { statusLabel } from './labels';
 import { CALL_TIMEOUTS, type Timers } from './timers';
 import {
   MicrophoneError,
@@ -752,6 +754,56 @@ describe('CallController failures', () => {
     expect(call.status === 'FAILED' && call.error.message).toMatch(
       /^You've used today's calling time\. It resets (tomorrow )?at /,
     );
+  });
+
+  it.each([
+    [
+      'demo_limit_reached',
+      'DEMO_LIMIT_REACHED',
+      false,
+      /^You've used today's 3 demo calls\. They're back /,
+    ],
+    [
+      'demo_unavailable',
+      'DEMO_UNAVAILABLE',
+      false,
+      /^The demo line isn't available right now\. Connect your own agent to keep talking\.$/,
+    ],
+    [
+      'rate_limited',
+      'CALL_RATE_LIMITED',
+      true,
+      /^Too many calls started\. Wait a minute, then try again\.$/,
+    ],
+  ] as const)('maps the server code %s to %s', async (serverCode, appCode, retryable, message) => {
+    const ctx = setup();
+    void ctx.controller.start();
+    await settle();
+    ctx.create.reject(new CallApiError('http', serverCode, 'req-5'));
+    await settle();
+    const call = ctx.controller.getView().call;
+    expect(call).toMatchObject({ status: 'FAILED', error: { code: appCode, retryable } });
+    expect(call.status === 'FAILED' && call.error.message).toMatch(message);
+    expect(statusLabel(call, undefined)).toBe("Call didn't connect");
+  });
+
+  it('updates the demo store when the demo line refuses a call', async () => {
+    demoLine.reset();
+    const ctx = setup();
+    void ctx.controller.start();
+    await settle();
+    ctx.create.reject(
+      new CallApiError('http', 'demo_limit_reached', 'r', new Date('2026-10-01T00:00:00Z')),
+    );
+    await settle();
+    expect(demoExhausted(demoLine.state)).toBe(true);
+    const again = setup();
+    void again.controller.start();
+    await settle();
+    again.create.reject(new CallApiError('http', 'demo_unavailable', 'r'));
+    await settle();
+    expect(demoOff(demoLine.state)).toBe(true);
+    demoLine.reset();
   });
 
   it("says Twring is busy, not the person's connection, when the whole service's day is used", async () => {

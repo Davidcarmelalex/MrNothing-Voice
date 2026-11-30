@@ -10,7 +10,12 @@ import {
 
 import { COMPUTER_OFFLINE_MESSAGE, COMPUTER_REMOVED_MESSAGE } from '../agents/labels';
 import { providerLabel } from '../settings/voice-accounts';
-import { dailyLimitMessage, serviceBusyMessage } from '../usage/copy';
+import {
+  dailyLimitMessage,
+  DEMO_UNAVAILABLE_MESSAGE,
+  demoLimitMessage,
+  serviceBusyMessage,
+} from '../usage/copy';
 
 import { ApiError } from './client';
 
@@ -175,10 +180,9 @@ export function apiErrorCopy(
     case 'daily_limit_reached':
       return withDetail({ message: dailyLimitMessage(error.resetsAt), retryable: false });
     case 'demo_limit_reached':
-      return withDetail({
-        message: "You've used today's demo calls. Add your own agent to keep talking.",
-        retryable: false,
-      });
+      return withDetail({ message: demoLimitMessage(error.resetsAt), retryable: false });
+    case 'demo_unavailable':
+      return withDetail({ message: DEMO_UNAVAILABLE_MESSAGE, retryable: false });
     case 'service_busy':
       return withDetail({ message: serviceBusyMessage(error.resetsAt), retryable: false });
     case 'pairing_invalid':
