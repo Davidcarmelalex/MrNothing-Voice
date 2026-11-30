@@ -129,6 +129,7 @@ type Props = {
   title?: string;
   line?: string;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
   name?: string;
   onPress?: () => void;
 };
@@ -236,7 +237,11 @@ describe('agents home help and demo rows', () => {
     const tree = await render();
     const row = demoRow(tree);
     expect(row?.props.line).toBe('Demo calls are back tomorrow');
-    expect(row?.props.accessibilityLabel).toBe('Connect an agent');
+    expect(row?.props.accessibilityLabel).toBe(
+      'Twring demo. Demo calls are back tomorrow. Connect your own agent.',
+    );
+    expect(row?.props.accessibilityHint).toBe('Opens Connect an agent');
+    expect(tree.some((e) => e.type === 'Icon' && e.props.name === 'chev')).toBe(true);
     expect(tree.some((e) => e.type === 'CallButton')).toBe(false);
     row?.props.onPress?.();
     expect(mocks.push).toHaveBeenCalledWith('/connect');

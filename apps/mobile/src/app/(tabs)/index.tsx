@@ -31,7 +31,7 @@ import { useUnseenMissed } from '@/ring/use-missed';
 import { radius, space, type, usePalette } from '@/theme/tokens';
 import { useChatList } from '@/threads/chats';
 import { sortChatAgents } from '@/threads/presentation';
-import { demoBackPhrase } from '@/usage/copy';
+import { demoBackPhrase, demoExhaustedA11yLabel } from '@/usage/copy';
 
 const savedAgents = agentCache();
 
@@ -170,11 +170,18 @@ export default function AgentsScreen() {
               : 'Hear how a call feels. 2 minutes.'
           }
           accessibilityLabel={
-            demoExhausted(demo) ? CONNECT_FIRST : 'Twring demo, hear how a call feels'
+            demoExhausted(demo)
+              ? demoExhaustedA11yLabel(
+                  demoBackPhrase(typeof demo === 'string' ? undefined : demo.resetsAt, new Date()),
+                )
+              : 'Twring demo, hear how a call feels'
           }
+          accessibilityHint={demoExhausted(demo) ? `Opens ${CONNECT_FIRST}` : undefined}
           onPress={() => (demoExhausted(demo) ? router.push('/connect') : startCall(DEMO_TARGET))}
           right={
-            demoExhausted(demo) ? undefined : (
+            demoExhausted(demo) ? (
+              <Icon name="chev" size={20} color={palette.textTertiary} />
+            ) : (
               <CallButton
                 name={DEMO_TARGET.name}
                 variant="outline"
