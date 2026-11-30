@@ -2,7 +2,14 @@ import type { MediaItem } from '@twring/contracts';
 import { Image } from 'expo-image';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { twringApi } from '@/api';
 import { shareAttachment } from '@/components/chat/Attachments';
@@ -14,7 +21,7 @@ import { font } from '@/theme/fonts';
 import { radius, space, type, usePalette } from '@/theme/tokens';
 import { useChatList } from '@/threads/chats';
 import { humanSize } from '@/threads/files';
-import { useMedia } from '@/threads/media';
+import { mediaGrid, useMedia } from '@/threads/media';
 
 export const MEDIA_NOT_YET_COPY = 'Photos and files will show here once this server is updated.';
 export const MEDIA_GONE_COPY = 'This agent is no longer here.';
@@ -22,7 +29,17 @@ export const MEDIA_EMPTY_COPY = 'No photos or files yet.';
 export const MEDIA_PRIVATE_COPY =
   'Photos and files in your private chat stay in the chat itself. Open the chat to see them.';
 
+/** Screen content padding on each side. */
+const SCREEN_GUTTER = 22;
+export const PHOTO_FAILED_COPY = "Couldn't load. Tap to try again.";
+
 type Source = { uri: string; headers?: Record<string, string> };
+
+function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const rest = { ...record };
+  delete rest[key];
+  return rest;
+}
 
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -42,6 +59,11 @@ export function fileLine(item: MediaItem, agentName: string): string {
   return `${humanSize(item.size_bytes)} · ${who} · ${shortDate(item.created_at)}`;
 }
 
+/** Forget a failed photo so the next pass asks for its source again. */
+export function retryPhoto(requested: Set<string>, fileId: string): void {
+  requested.delete(fileId);
+}
+
 /** Every photo and file in one agent's chat, newest first. Read only. */
 export default function MediaScreen() {
   const palette = usePalette();
@@ -50,6 +72,8 @@ export default function MediaScreen() {
   const agentName =
     typeof params.name === 'string' && params.name.trim() !== '' ? params.name : 'your agent';
   const media = useMedia(id);
+  const { width } = useWindowDimensions();
+  const grid = mediaGrid(width - SCREEN_GUTTER * 2, space.xs);
   // The server cannot see a private chat's files, so its list leaves them out; say so plainly.
   const chats = useChatList();
   const isPrivate = chats.threads.some((t) => t.agent_id === id && t.private === true);
@@ -138,8 +162,24 @@ export default function MediaScreen() {
                   key={item.id}
                   accessibilityRole="button"
                   accessibilityLabel={photoLabel(item, agentName)}
-                  onPress={() => setViewer(item)}
-                  style={[styles.tile, { backgroundColor: palette.surfaceRaised }]}
+                  accessibilityHint={failed[item.id] ? 'Tries to load the photo again' : undefined}
+                  onPress={() => {
+                    if (!failed[item.id]) {
+                      setViewer(item);
+                      return;
+                    }
+                    retryPhoto(requested.current, item.id);
+                    setSources((previous) => omit(previous, item.id));
+                    setFailed((previous) => omit(previous, item.id));
+                  }}
+                  style={[
+                    styles.tile,
+                    {
+                      width: grid.size,
+                      minHeight: grid.size,
+                      backgroundColor: palette.surfaceRaised,
+                    },
+                  ]}
                 >
                   {source && !failed[item.id] ? (
                     <Image
@@ -151,7 +191,7 @@ export default function MediaScreen() {
                     />
                   ) : (
                     <Text style={[styles.caption, { color: palette.textSecondary }]}>
-                      {failed[item.id] ? "Couldn't load" : 'Loading…'}
+                      {failed[item.id] ? PHOTO_FAILED_COPY : 'Loading…'}
                     </Text>
                   )}
                 </Pressable>
@@ -218,8 +258,7 @@ const styles = StyleSheet.create({
   body: { gap: space.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginBottom: space.md },
   tile: {
-    width: 104,
-    height: 104,
+    padding: space.xs,
     borderRadius: radius.xs,
     overflow: 'hidden',
     alignItems: 'center',

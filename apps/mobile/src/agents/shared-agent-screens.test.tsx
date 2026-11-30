@@ -54,6 +54,7 @@ vi.mock('react-native', () => ({
   Image: 'Image',
   ActivityIndicator: 'ActivityIndicator',
   Alert: { alert: vi.fn() },
+  Linking: { openSettings: vi.fn() },
 }));
 vi.mock('expo-router', () => ({
   router: { push: vi.fn() },
@@ -117,7 +118,10 @@ vi.mock('@/api', () => ({
 vi.mock('@/language/language', () => import('../language/language'));
 vi.mock('@/language/store', () => ({ useSpeakerLanguage: () => 'en' }));
 vi.mock('@/call/call-agent', () => ({ callAgent: vi.fn() }));
-vi.mock('@/hooks/useNow', () => ({ useNow: () => 0 }));
+vi.mock('@/hooks/useNow', () => ({ useNow: () => new Date(0) }));
+vi.mock('@/hooks/useLeaveGuard', () => ({
+  useLeaveGuard: (_active: boolean, _onAttempt: () => void) => (leave: () => void) => leave(),
+}));
 vi.mock('@/hooks/useResource', () => ({
   STATUS_POLL_MS: 1,
   useResource: () => ({ ...mocks.resource, reload: () => undefined }),
@@ -278,19 +282,70 @@ describe('agent detail screen', () => {
     expect(names(render())).not.toContain('Connection details');
   });
 
-  it('the connection page shows method and Edit connection, not a computer address', async () => {
+  it('the connection page shows method and Pair again, not a computer address', async () => {
     mocks.resource.data = agent;
     const out = names((await screen('connection'))());
-    expect(out).toEqual(expect.arrayContaining(['Edit connection', 'Connection method', 'Key']));
+    expect(out).toEqual(expect.arrayContaining(['Pair again', 'Connection method', 'Key']));
+    expect(out).not.toContain('Edit connection');
     // A computer agent's internal connector address is not shown.
     expect(out).not.toContain('Address');
   });
 
-  it('the connection page hides Edit connection when can_edit is false', async () => {
+  it('the connection page picks one repair by kind', async () => {
+    const repairOf = async (extra: object) => {
+      mocks.resource.data = { ...agent, ...extra };
+      return names((await screen('connection'))()).filter((n) =>
+        ['Pair again', 'Edit web address', 'Reconnect the app'].includes(n),
+      );
+    };
+    expect(await repairOf({})).toEqual(['Pair again']);
+    expect(await repairOf({ protocol: 'openai-chat' })).toEqual(['Edit web address']);
+    expect(await repairOf({ protocol: 'mcp-app' })).toEqual(['Reconnect the app']);
+  });
+
+  it('each repair opens its route', async () => {
+    const press = async (extra: object) => {
+      mocks.resource.data = { ...agent, ...extra };
+      const tree = (await screen('connection'))();
+      elements(tree)
+        .find((e) => e.type === 'PrimaryButton')!
+        .props.onPress?.();
+    };
+    vi.mocked(router.push).mockClear();
+    await press({});
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: '/connect',
+      params: { where: 'computer' },
+    });
+    await press({ protocol: 'openai-chat' });
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: '/connect',
+      params: { agentId: 'a1' },
+    });
+    await press({ protocol: 'mcp-app' });
+    expect(router.push).toHaveBeenLastCalledWith('/settings/connected-apps');
+  });
+
+  it('the connection page says the plain sentence for each state', async () => {
+    const say = async (extra: object) => {
+      mocks.resource.data = { ...agent, ...extra };
+      return everything((await screen('connection'))());
+    };
+    expect(await say({ connector_online: false })).toContain("Twring can't reach your computer");
+    expect(await say({ protocol: 'cord-rest', status: 'failing' })).toContain(
+      "couldn't reach this agent's web address",
+    );
+    expect(await say({ protocol: 'mcp-app' })).toContain(
+      'connects to Twring from its own settings',
+    );
+    expect(await say({ connector_online: true })).toContain('Everything is working.');
+  });
+
+  it('the connection page has no repair when can_edit is false', async () => {
     mocks.resource.data = { ...agent, can_edit: false, protocol: 'openai-chat' };
     const out = names((await screen('connection'))());
     expect(out).toContain('Connection method');
-    expect(out).not.toContain('Edit connection');
+    expect(out).not.toContain('Edit web address');
     expect(out).not.toContain('Address');
   });
 
