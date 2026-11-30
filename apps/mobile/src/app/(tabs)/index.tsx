@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { agentCache, OFFLINE_SAVED_AGENTS } from '@/agents/agent-cache';
-import { homeRow } from '@/agents/home-rows';
+import { BROKEN_BUILD, CONNECT_ANOTHER, CONNECT_FIRST, homeRow } from '@/agents/home-rows';
 import { twringApi } from '@/api';
 import { useAuth } from '@/auth';
 import { startCall } from '@/call/start';
@@ -20,7 +20,6 @@ import { Screen } from '@/components/Screen';
 import { Skeleton } from '@/components/Skeleton';
 import { TextButton } from '@/components/TextButton';
 import { mobileEnv } from '@/config/env';
-import { REDESIGN } from '@/config/redesign';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { STATUS_POLL_MS, useResource } from '@/hooks/useResource';
 import {
@@ -29,11 +28,9 @@ import {
   firstRunUser,
   loadOnboardingSeen,
   noteFirstRunShown,
-  onboardingSeen,
   rememberOnboardingSeen,
   seenForUser,
   seenInProcess,
-  shouldShowOnboarding,
 } from '@/onboarding/state';
 import { DEMO_TARGET } from '@/onboarding/first-run';
 import { markAgentMissedSeen, setMissedEntries } from '@/ring/missed-seen';
@@ -79,7 +76,7 @@ export default function AgentsScreen() {
   const firstRunSeen =
     userId !== undefined && seenInProcess(userId) ? true : seenForUser(firstRunLoaded, userId);
   useEffect(() => {
-    if (!REDESIGN || userId === undefined) return;
+    if (userId === undefined) return;
     let live = true;
     void loadOnboardingSeen(userId).then((value) => {
       if (live) setFirstRunLoaded({ userId, value });
@@ -89,16 +86,6 @@ export default function AgentsScreen() {
     };
   }, [userId]);
   useEffect(() => {
-    if (!REDESIGN) {
-      // Only a fresh list decides onboarding: a saved one may be out of date.
-      if (
-        agents.data &&
-        !agents.stale &&
-        shouldShowOnboarding(agents.data.length, onboardingSeen())
-      )
-        router.replace('/onboarding');
-      return;
-    }
     if (userId === undefined) return;
     const decision = firstRunDecision({
       agentCount: agents.data?.length,
@@ -113,14 +100,14 @@ export default function AgentsScreen() {
       rememberOnboardingSeen(userId);
     }
   }, [agents.data, agents.stale, firstRunSeen, userId]);
-  if (!mobileEnv.ok)
+  if (!mobileEnv.ok) {
+    console.warn('[twring] missing configuration', mobileEnv.issues.join('; '));
     return (
       <Screen title="Twring">
-        <Text style={[type.body, { color: palette.textPrimary }]}>
-          This build is missing its configuration. {mobileEnv.issues.join('; ')}
-        </Text>
+        <Text style={[type.body, { color: palette.textPrimary }]}>{BROKEN_BUILD}</Text>
       </Screen>
     );
+  }
   // Rows wait for the chat list or its saved copy: agents alone sort and read wrong.
   const waitingForChats = (agents.data?.length ?? 0) > 0 && !chats.ready;
   const sorted = waitingForChats ? [] : sortChatAgents(agents.data ?? [], chats.threads);
@@ -131,16 +118,16 @@ export default function AgentsScreen() {
       brand
       title="Agents"
       headerRight={
-        chats.available && sorted.length > 0 ? (
-          <View style={styles.header}>
+        <View style={styles.header}>
+          {chats.available && (
             <IconButton
               icon="search"
               accessibilityLabel="Search your chats"
               onPress={() => router.push('/chats/search')}
             />
-            <TwringLockup size={18} glow={false} />
-          </View>
-        ) : undefined
+          )}
+          <TwringLockup size={18} glow={false} />
+        </View>
       }
       refreshing={agents.refreshing}
       onRefresh={() => {
@@ -149,7 +136,7 @@ export default function AgentsScreen() {
       }}
       footer={
         empty ? (
-          <PrimaryButton label="Connect Agent" onPress={() => router.push('/connect')} />
+          <PrimaryButton label={CONNECT_FIRST} onPress={() => router.push('/connect')} />
         ) : undefined
       }
     >
@@ -181,11 +168,20 @@ export default function AgentsScreen() {
             : 'No agents yet. Connect one to start a chat or call.'}
         </Text>
       )}
-      {empty && REDESIGN && (
-        <TextButton
-          label="Hear a demo call"
-          accessibilityHint="Calls the Twring demo line"
+      {empty && (
+        <ListRow
+          avatar={<Avatar id={DEMO_TARGET.agentId} name={DEMO_TARGET.name} size={48} online />}
+          title={DEMO_TARGET.name}
+          line="Hear how a call feels. 2 minutes."
+          accessibilityLabel="Twring demo, hear how a call feels"
           onPress={() => startCall(DEMO_TARGET)}
+          right={
+            <CallButton
+              name={DEMO_TARGET.name}
+              variant="outline"
+              onPress={() => startCall(DEMO_TARGET)}
+            />
+          }
         />
       )}
       <View>
@@ -227,15 +223,31 @@ export default function AgentsScreen() {
                 );
               }}
               right={
-                row.call === 'none' ? undefined : (
+                row.action === 'call' ? (
                   <CallButton
                     name={agent.name}
                     variant="outline"
-                    disabled={row.call === 'disabled'}
                     onPress={() => {
                       if (row.missed) markAgentMissedSeen(agent.id);
                       startCall({ agentId: agent.id, name: agent.name });
                     }}
+                  />
+                ) : row.action === 'help' ? (
+                  <TextButton
+                    label="Help"
+                    accessibilityLabel={`Help: ${agent.name} is offline`}
+                    onPress={() =>
+                      router.push({ pathname: '/agents/[id]', params: { id: agent.id } })
+                    }
+                  />
+                ) : (
+                  <IconButton
+                    icon="chat"
+                    size={40}
+                    accessibilityLabel={`Open chat with ${agent.name}`}
+                    onPress={() =>
+                      router.push({ pathname: '/chats/[agentId]', params: { agentId: agent.id } })
+                    }
                   />
                 )
               }
@@ -249,8 +261,8 @@ export default function AgentsScreen() {
                 <Icon name="add" size={22} color={palette.accent} />
               </View>
             }
-            title="Connect another agent"
-            accessibilityLabel="Connect another agent"
+            title={CONNECT_ANOTHER}
+            accessibilityLabel={CONNECT_ANOTHER}
             onPress={() => router.push('/connect')}
           />
         )}

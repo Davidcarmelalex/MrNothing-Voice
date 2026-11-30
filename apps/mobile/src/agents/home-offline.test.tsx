@@ -31,7 +31,10 @@ vi.mock('@/agents/agent-cache', () => ({
   OFFLINE_SAVED_AGENTS: 'No connection. Showing your agents from last time.',
 }));
 vi.mock('@/agents/home-rows', () => ({
-  homeRow: () => ({ aiApp: false, offline: false, call: 'enabled', accessibilityLabel: 'row' }),
+  BROKEN_BUILD: 'broken',
+  CONNECT_ANOTHER: 'Connect another agent',
+  CONNECT_FIRST: 'Connect an agent',
+  homeRow: () => ({ aiApp: false, offline: false, action: 'call', accessibilityLabel: 'row' }),
 }));
 vi.mock('@/api', () => ({ twringApi: () => undefined }));
 vi.mock('@/call/start', () => ({ startCall: vi.fn() }));
@@ -42,17 +45,16 @@ vi.mock('@/hooks/useResource', () => ({
   useResource: () => ({ ...mocks.resource, reload: () => undefined }),
 }));
 vi.mock('@/auth', () => ({ useAuth: () => ({ status: 'signed_in', userId: 'u1' }) }));
-vi.mock('@/config/redesign', () => ({ REDESIGN: false }));
 vi.mock('@/onboarding/state', () => ({
-  firstRunDecision: () => 'wait',
+  firstRunDecision: (input: { agentCount?: number; stale: boolean }) =>
+    input.agentCount === 0 && !input.stale ? 'show' : 'wait',
   firstRunShownThisRun: () => false,
-  firstRunUser: () => undefined,
+  firstRunUser: () => 'u1',
   loadOnboardingSeen: () => Promise.resolve(false),
   noteFirstRunShown: () => undefined,
-  onboardingSeen: () => false,
   rememberOnboardingSeen: () => undefined,
-  seenForUser: () => undefined,
-  shouldShowOnboarding: () => true,
+  seenForUser: () => false,
+  seenInProcess: () => false,
 }));
 vi.mock('@/onboarding/first-run', () => ({
   DEMO_TARGET: { agentId: 'demo', name: 'Twring demo' },
