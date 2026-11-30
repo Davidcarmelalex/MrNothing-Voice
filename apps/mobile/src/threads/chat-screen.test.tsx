@@ -62,7 +62,10 @@ vi.mock('react', async (importOriginal) => {
 });
 vi.mock('react-native', () => ({
   StyleSheet: { create: (styles: unknown) => styles },
-  AccessibilityInfo: { announceForAccessibilityWithOptions: vi.fn() },
+  AccessibilityInfo: {
+    announceForAccessibilityWithOptions: vi.fn(),
+    announceForAccessibility: vi.fn(),
+  },
   BackHandler: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
   Alert: { alert: vi.fn() },
   FlatList: 'FlatList',
@@ -260,7 +263,7 @@ function setChat(input: { private: boolean; messages: ThreadMessage[]; opened?: 
     discard: vi.fn(),
     stop: vi.fn(),
     loadOlder: vi.fn(),
-    loadUntil: vi.fn(() => Promise.resolve(true)),
+    loadUntil: vi.fn(() => Promise.resolve('found')),
     deleteMessage: vi.fn(),
     decideApproval: vi.fn(),
   };

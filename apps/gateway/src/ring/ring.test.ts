@@ -460,7 +460,7 @@ describe('outcomes', () => {
 
   it('cancel: the agent changed its mind; the phone gets cord.ring_cancel', async () => {
     const g = await gateway({ ring: {} });
-    const { token } = await setupAgent(g);
+    const { token, agentId } = await setupAgent(g);
     await device(g, 'alice', 'phone-0001', 'fcm-token-aaaaaaaaaaaaaaaa');
     const { invite_id: id } = await ringOk(g, token);
     const res = await g.send('DELETE', `/v1/connectors/ring/${id}`, { headers: bearer(token) });
@@ -472,6 +472,7 @@ describe('outcomes', () => {
       invite_id: id,
       status: 'cancelled',
       agent_name: 'Laptop Claude',
+      agent_id: agentId,
     });
     const answer = await g.send('POST', `/v1/invites/${id}/answer`, { user: 'alice' });
     expect(answer.statusCode).toBe(503); // No calling in this gateway; see the calls tests below.
@@ -492,6 +493,7 @@ describe('outcomes', () => {
     expect(g.ring!.pushes.at(-1)!.data).toMatchObject({
       type: 'cord.ring_cancel',
       status: 'missed',
+      agent_id: agentId,
     });
     const history = callHistoryResponseSchema.parse(
       (await g.send('GET', '/v1/calls/history', { user: 'alice' })).json(),

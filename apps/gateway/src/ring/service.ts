@@ -621,6 +621,7 @@ export class RingService {
       invite_id: id,
       status,
       agent_name: settled.agent_name,
+      agent_id: settled.agent_id,
     });
     if (this.options.onSettled) {
       try {

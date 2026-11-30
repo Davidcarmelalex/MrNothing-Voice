@@ -213,6 +213,8 @@ export default function ChatScreen() {
   const [removed, setRemoved] = useState(false);
   /** A search hit that is too far back to load: a quiet note, the chat stays at the latest. */
   const [tooFar, setTooFar] = useState(false);
+  const [jumpFailed, setJumpFailed] = useState(false);
+  const [jumpAttempt, setJumpAttempt] = useState(0);
   /** A recorded voice note waiting for "Send anyway" in a private chat. */
   const [heldVoice, setHeldVoice] = useState<{ uri: string; durationMs: number }>();
   const heldUri = useRef<string>(undefined);
@@ -305,6 +307,7 @@ export default function ChatScreen() {
   const noticeKeys = [
     removed && 'removed',
     tooFar && 'tooFar',
+    jumpFailed && 'jump',
     !removed && chat.privateNotice !== undefined && 'private',
     !removed && failedLoad !== undefined && 'load',
   ].filter((key): key is string => typeof key === 'string');
@@ -376,17 +379,40 @@ export default function ChatScreen() {
   const [highlightId, setHighlightId] = useState<string>();
   const loadUntil = chat.loadUntil;
   const jumpStarted = useRef(false);
-  const jumpReady = !!target && chat.state.messages.length > 0;
+  const retriedScroll = useRef(false);
+  const jumpAbort = useRef<AbortController>(undefined);
+  const retryTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Ready once the first load has settled: with messages, or with nothing to wait for.
+  const jumpReady =
+    !!target &&
+    !messagePage.loading &&
+    (chat.state.messages.length > 0 ||
+      !!messagePage.error ||
+      (messagePage.data?.messages.length ?? 0) === 0);
   useEffect(() => {
     if (!target || !jumpReady || jumpStarted.current) return;
     jumpStarted.current = true;
-    void loadUntil(target).then((found) => {
-      if (!found) setTooFar(true);
-      else setHighlightId(target.id);
+    retriedScroll.current = false;
+    clearTimeout(retryTimer.current);
+    const abort = new AbortController();
+    jumpAbort.current = abort;
+    void loadUntil(target, abort.signal).then((result) => {
+      if (abort.signal.aborted) return;
+      if (result === 'found') setHighlightId(target.id);
+      else if (result === 'too_far') setTooFar(true);
+      else setJumpFailed(true);
     });
-  }, [target, jumpReady, loadUntil]);
+  }, [target, jumpReady, loadUntil, jumpAttempt]);
+  useEffect(
+    () => () => {
+      jumpAbort.current?.abort();
+      clearTimeout(retryTimer.current);
+    },
+    [],
+  );
   useEffect(() => {
     if (!tooFar) return undefined;
+    AccessibilityInfo.announceForAccessibility(TOO_FAR_BACK);
     const timer = setTimeout(() => setTooFar(false), 6000);
     return () => clearTimeout(timer);
   }, [tooFar]);
@@ -394,13 +420,22 @@ export default function ChatScreen() {
     ? rows.findIndex((row) => row.kind === 'message' && row.message.id === highlightId)
     : -1;
   const scrolledTo = useRef<string>(undefined);
-  const retriedScroll = useRef(false);
+  // Found, yet no row for it (a kind the list does not draw): say it is not there to show.
+  useEffect(() => {
+    if (highlightId === undefined || highlightIndex >= 0) return undefined;
+    const timer = setTimeout(() => {
+      setHighlightId(undefined);
+      setTooFar(true);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [highlightId, highlightIndex]);
   useEffect(() => {
     if (highlightId === undefined || highlightIndex < 0 || scrolledTo.current === highlightId)
       return undefined;
     // Marked done only when it runs: rows shifting before then reschedule it with the new index.
     const timer = setTimeout(() => {
       scrolledTo.current = highlightId;
+      AccessibilityInfo.announceForAccessibility('Showing the message you searched for');
       list.current?.scrollToIndex({ index: highlightIndex, viewPosition: 0.5, animated: false });
     }, 0);
     return () => clearTimeout(timer);
@@ -413,6 +448,10 @@ export default function ChatScreen() {
   // Open at the first unread message, once, when there is one (not when a search hit leads).
   const jumped = useRef(false);
   const unreadIndex = rows.findIndex((row) => row.kind === 'unread');
+  const unreadIndexRef = useRef(unreadIndex);
+  useEffect(() => {
+    unreadIndexRef.current = unreadIndex;
+  }, [unreadIndex]);
   useEffect(() => {
     if (jumped.current || unreadIndex < 0 || target) return;
     // Marked done only when it runs: rows shifting before then reschedule it with the new index.
@@ -422,6 +461,27 @@ export default function ChatScreen() {
     }, 0);
     return () => clearTimeout(timer);
   }, [unreadIndex, target]);
+  const onScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      list.current?.scrollToOffset({
+        offset: info.averageItemLength * info.index,
+        animated: false,
+      });
+      // Once more after the rows near it have been laid out.
+      if (retriedScroll.current) return;
+      retriedScroll.current = true;
+      retryTimer.current = setTimeout(
+        () =>
+          list.current?.scrollToIndex({
+            index: info.index,
+            viewPosition: info.index === unreadIndexRef.current ? 1 : 0.5,
+            animated: false,
+          }),
+        100,
+      );
+    },
+    [],
+  );
   // The "New reply" pill: scroll position and replies feed one pure state (threads/scroll-state).
   const [pill, setPill] = useState<PillState>(initialPill);
   const scroll = useRef({ distanceFromBottom: 0, viewportHeight: 0 });
@@ -892,24 +952,7 @@ export default function ChatScreen() {
                 onScroll={onScroll}
                 scrollEventThrottle={100}
                 extraData={highlightId}
-                onScrollToIndexFailed={(info) => {
-                  list.current?.scrollToOffset({
-                    offset: info.averageItemLength * info.index,
-                    animated: false,
-                  });
-                  // Once more after the rows near it have been laid out.
-                  if (retriedScroll.current) return;
-                  retriedScroll.current = true;
-                  setTimeout(
-                    () =>
-                      list.current?.scrollToIndex({
-                        index: info.index,
-                        viewPosition: info.index === unreadIndex ? 1 : 0.5,
-                        animated: false,
-                      }),
-                    100,
-                  );
-                }}
+                onScrollToIndexFailed={onScrollToIndexFailed}
                 keyboardDismissMode="interactive"
                 showsVerticalScrollIndicator={false}
                 data={rows}
@@ -929,7 +972,21 @@ export default function ChatScreen() {
         {notice !== undefined && (
           <View style={styles.notice}>
             {notice.key === 'removed' && <Notice text="This agent was removed." />}
-            {notice.key === 'tooFar' && <Notice text={TOO_FAR_BACK} />}
+            {notice.key === 'tooFar' && (
+              <View accessibilityLiveRegion="polite">
+                <Notice text={TOO_FAR_BACK} />
+              </View>
+            )}
+            {notice.key === 'jump' && (
+              <ErrorNotice
+                error={{ message: "Couldn't load older messages. Try again.", retryable: true }}
+                onRetry={() => {
+                  jumpStarted.current = false;
+                  setJumpFailed(false);
+                  setJumpAttempt((attempt) => attempt + 1);
+                }}
+              />
+            )}
             {notice.key === 'private' && chat.privateNotice !== undefined && (
               <ErrorNotice
                 error={{ message: chat.privateNotice, retryable: true }}

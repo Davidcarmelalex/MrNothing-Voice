@@ -76,14 +76,14 @@ describe('loadUntil (a search hit older than the loaded page)', () => {
   it('needs no request when the message is already loaded', async () => {
     const { controller, listMessages } = await opened(120);
     const calls = listMessages.mock.calls.length;
-    expect(await controller.loadUntil(agent, { id: message(100).id, seq: 100 })).toBe(true);
+    expect(await controller.loadUntil(agent, { id: message(100).id, seq: 100 })).toBe('found');
     expect(listMessages.mock.calls.length).toBe(calls);
   });
 
   it('loads older pages of 100 until the message is in the chat', async () => {
     const { controller, listMessages } = await opened(300);
     expect(controller.getChat(agent).messages[0].seq).toBe(251);
-    expect(await controller.loadUntil(agent, { id: message(120).id, seq: 120 })).toBe(true);
+    expect(await controller.loadUntil(agent, { id: message(120).id, seq: 120 })).toBe('found');
     const older = listMessages.mock.calls.filter(([, options]) => options?.beforeSeq !== undefined);
     expect(older.every(([, options]) => options?.limit === 100)).toBe(true);
     expect(controller.getChat(agent).messages.some((entry) => entry.seq === 120)).toBe(true);
@@ -91,18 +91,18 @@ describe('loadUntil (a search hit older than the loaded page)', () => {
 
   it('stops at ten pages: a hit further back is not found', async () => {
     const { controller, listMessages } = await opened(2000);
-    expect(await controller.loadUntil(agent, { id: message(5).id, seq: 5 })).toBe(false);
+    expect(await controller.loadUntil(agent, { id: message(5).id, seq: 5 })).toBe('too_far');
     const older = listMessages.mock.calls.filter(([, options]) => options?.beforeSeq !== undefined);
     expect(older).toHaveLength(10);
   });
 
   it('stops when the place of the message is passed without it (deleted)', async () => {
     const { controller } = await opened(300);
-    expect(await controller.loadUntil(agent, { id: 'msg_gone', seq: 200 })).toBe(false);
+    expect(await controller.loadUntil(agent, { id: 'msg_gone', seq: 200 })).toBe('too_far');
     expect(controller.getChat(agent).messages[0].seq).toBeLessThanOrEqual(200);
   });
 
-  it('is false, not an error, when a page fails to load', async () => {
+  it('is "error", not a throw, when a page fails to load', async () => {
     const { api } = history(300);
     const failing = {
       ...api,
@@ -115,6 +115,15 @@ describe('loadUntil (a search hit older than the loaded page)', () => {
     const controller = new ChatController(failing);
     await controller.open(agent);
     await settle();
-    expect(await controller.loadUntil(agent, { id: message(10).id, seq: 10 })).toBe(false);
+    expect(await controller.loadUntil(agent, { id: message(10).id, seq: 10 })).toBe('error');
+  });
+
+  it('gives up with "error" when the caller aborts', async () => {
+    const { controller } = await opened(300);
+    const abort = new AbortController();
+    abort.abort();
+    expect(await controller.loadUntil(agent, { id: message(10).id, seq: 10 }, abort.signal)).toBe(
+      'error',
+    );
   });
 });

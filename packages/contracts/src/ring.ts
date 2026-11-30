@@ -455,6 +455,8 @@ export const ringCancelPushSchema = z.object({
   status: inviteStatusSchema,
   /** For an iOS "Missed call from …" notification; Android shows the name it got with the ring. */
   agent_name: z.string().optional(),
+  /** Lets a tapped missed-call alert open that agent's chat. Older apps ignore it. */
+  agent_id: agentIdSchema.optional(),
 });
 export type RingCancelPush = z.infer<typeof ringCancelPushSchema>;
 
