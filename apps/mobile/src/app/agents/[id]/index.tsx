@@ -14,6 +14,7 @@ import {
   removeAiAppCopy,
   showComputerCallHint,
 } from '@/agents/ai-app';
+import { connectionRepair } from './connection';
 import { agentStatusFor, connectionSummary, historyRow } from '@/agents/labels';
 import { PHONE_OFFLINE_LABEL, usePhoneOnline } from '@/net/usePhoneOnline';
 import { loadNotice, useReloadWhenOnline } from '@/net/load-notices';
@@ -126,7 +127,6 @@ export default function AgentDetailScreen() {
   const editable = canEditAgent(agent);
   const offline = agent.connector_online === false || agent.connector_removed === true;
   const callDisabled = offline || !phoneOnline;
-  const needsFix = offline || agent.status === 'failing';
   const canStartNew = agent.protocol === 'cord-connector' || agent.protocol === 'openai-chat';
 
   const identity = (
@@ -352,7 +352,9 @@ export default function AgentDetailScreen() {
           value={connectionSummary(agent, now, phoneOnline)}
           accessibilityLabel={`Connection, ${connectionSummary(agent, now, phoneOnline).replace(' · ', ', ')}`}
           accessibilityHint={
-            needsFix ? 'Opens the fix for this agent' : 'Shows how Twring reaches this agent'
+            connectionRepair(agent) !== undefined
+              ? 'Opens the fix for this agent'
+              : 'Shows how Twring reaches this agent'
           }
           layout="stacked"
           divider={editable}

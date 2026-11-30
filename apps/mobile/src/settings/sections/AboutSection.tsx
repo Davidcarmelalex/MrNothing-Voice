@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 
 import type { ErrorCopy } from '@/api';
 import { ErrorNotice } from '@/components/ErrorNotice';
@@ -20,11 +20,16 @@ function currentVersion(): string {
 
 /** Version and build, the legal pages and the open-source licences. */
 export function AboutSection({ group }: { group: SettingsGroupSpec }) {
-  const [notice, setNotice] = useState<ErrorCopy | undefined>();
+  // The failure belongs to the row that was tapped, and goes when the screen is left.
+  const [notice, setNotice] = useState<{ row: 'terms' | 'privacy-policy'; error: ErrorCopy }>();
+  useFocusEffect(useCallback(() => () => setNotice(undefined), []));
 
-  async function open(url: string) {
+  async function open(row: 'terms' | 'privacy-policy', url: string) {
+    setNotice(undefined);
     const failed = await openLegal(url);
-    setNotice(failed === undefined ? undefined : { message: failed, retryable: false });
+    setNotice(
+      failed === undefined ? undefined : { row, error: { message: failed, retryable: false } },
+    );
   }
 
   return (
@@ -33,14 +38,15 @@ export function AboutSection({ group }: { group: SettingsGroupSpec }) {
       <SettingsRow
         label="Terms"
         accessibilityHint="Opens the terms in your browser"
-        onPress={() => void open(TERMS_URL)}
+        onPress={() => void open('terms', TERMS_URL)}
       />
+      {notice?.row === 'terms' && <ErrorNotice error={notice.error} />}
       <SettingsRow
         label="Privacy policy"
         accessibilityHint="Opens the policy in your browser"
-        onPress={() => void open(PRIVACY_POLICY_URL)}
+        onPress={() => void open('privacy-policy', PRIVACY_POLICY_URL)}
       />
-      {notice !== undefined && <ErrorNotice error={notice} />}
+      {notice?.row === 'privacy-policy' && <ErrorNotice error={notice.error} />}
       <SettingsRow
         label="Open-source licences"
         onPress={() => router.push('/settings/licences')}

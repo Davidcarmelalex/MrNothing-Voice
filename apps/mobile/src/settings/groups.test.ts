@@ -7,6 +7,7 @@ const hosted: SettingsState = {
   selfhosted: false,
   demo: 'on',
   voiceAccounts: true,
+  hasAgents: true,
   privateChats: true,
   devBuild: false,
 };
@@ -42,6 +43,13 @@ describe('settingsGroups', () => {
   it('keeps the demo row when the line is used up, and drops it when switched off', () => {
     expect(rowsOf(settingsGroups({ ...hosted, demo: 'exhausted' }), 'help')).toContain('demo-call');
     expect(rowsOf(settingsGroups({ ...hosted, demo: 'off' }), 'help')).toEqual([
+      'feedback',
+      'privacy',
+    ]);
+  });
+
+  it('keeps the demo out of Help until the user has an agent, or while that is unknown', () => {
+    expect(rowsOf(settingsGroups({ ...hosted, hasAgents: false }), 'help')).toEqual([
       'feedback',
       'privacy',
     ]);

@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => {
     keys,
     setListeningProvider: vi.fn(),
     removeSpeechKey: vi.fn(),
+    saveSpeechKey: vi.fn(),
+    announce: vi.fn(),
     openURL: vi.fn<(url: string) => Promise<void>>(),
     haptic: vi.fn(),
   };
@@ -59,12 +61,16 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
   ActivityIndicator: 'ActivityIndicator',
+  AccessibilityInfo: {
+    announceForAccessibility: (text: string): void => void mocks.announce(text),
+  },
   Linking: { openURL: (url: string): Promise<void> => mocks.openURL(url) },
 }));
 vi.mock('@/api', () => ({
   twringApi: () => ({
     setListeningProvider: mocks.setListeningProvider,
     removeSpeechKey: mocks.removeSpeechKey,
+    saveSpeechKey: mocks.saveSpeechKey,
   }),
 }));
 vi.mock('@/api/client', () => import('../api/client'));
@@ -133,6 +139,8 @@ beforeEach(() => {
   mocks.keys.reload = vi.fn();
   mocks.setListeningProvider.mockReset();
   mocks.removeSpeechKey.mockReset();
+  mocks.saveSpeechKey.mockReset();
+  mocks.announce.mockReset();
   mocks.openURL.mockReset();
   mocks.openURL.mockResolvedValue(undefined);
   mocks.haptic.mockReset();
@@ -348,6 +356,20 @@ describe('use your own voice service', () => {
     await flush();
     expect(mocks.removeSpeechKey).toHaveBeenCalledWith('deepgram');
     expect(byType(render(), 'ConfirmSheet')[0].visible).toBe(false);
+    expect(mocks.announce).toHaveBeenCalledWith('Deepgram key removed');
+  });
+
+  it('announces a saved key for screen readers', async () => {
+    mocks.saveSpeechKey.mockResolvedValue(undefined);
+    byType(render(), 'GhostButton')
+      .find((props) => props.label === 'Add key')
+      ?.onPress?.();
+    (byType(render(), 'Field')[0].onChangeText as (value: string) => void)('secret');
+    byType(render(), 'PrimaryButton')[0].onPress?.();
+    await flush();
+    expect(mocks.saveSpeechKey).toHaveBeenCalled();
+    expect(mocks.announce).toHaveBeenCalledTimes(1);
+    expect(String(mocks.announce.mock.calls[0]?.[0])).toMatch(/ key saved$/);
   });
 
   it('a failed removal keeps the sheet open with the error, to try again', async () => {

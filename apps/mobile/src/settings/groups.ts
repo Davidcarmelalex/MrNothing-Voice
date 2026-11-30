@@ -44,6 +44,8 @@ export interface SettingsState {
   demo: 'on' | 'exhausted' | 'off';
   /** The server accepts the user's own voice accounts (a 404 means it does not). */
   voiceAccounts: boolean;
+  /** The user has connected at least one agent; false while the list is unknown. */
+  hasAgents: boolean;
   /** Private chats are on for this account. */
   privateChats: boolean;
   devBuild: boolean;
@@ -55,7 +57,10 @@ export interface SettingsGroupSpec {
   rows: RowId[];
 }
 
-/** Twring-only rows: a self-hosted server has no accounts, apps or demo line behind it. */
+/**
+ * The demo is an Agents row until the first agent is connected (spec 5.4); only then does it
+ * move to Help as "Try the demo call".
+ * Twring-only rows: a self-hosted server has no accounts, apps or demo line behind it. */
 export function settingsGroups(state: SettingsState): SettingsGroupSpec[] {
   const hosted = state.signedIn && !state.selfhosted;
   const groups: SettingsGroupSpec[] = [
@@ -68,7 +73,7 @@ export function settingsGroups(state: SettingsState): SettingsGroupSpec[] {
       id: 'help',
       title: 'Help',
       rows: [
-        ...(hosted && state.demo !== 'off' ? (['demo-call'] as const) : []),
+        ...(hosted && state.hasAgents && state.demo !== 'off' ? (['demo-call'] as const) : []),
         ...(hosted ? (['feedback'] as const) : []),
         'privacy',
       ],

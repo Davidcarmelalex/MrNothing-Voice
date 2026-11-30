@@ -27,6 +27,7 @@ import {
   agentOffline,
   hardwareBack,
   HIGHLIGHT_MS,
+  jumpOutcome,
   jumpTarget,
   leaveChat,
   offlineHeader,
@@ -398,11 +399,16 @@ export default function ChatScreen() {
     jumpAbort.current = abort;
     void loadUntil(target, abort.signal).then((result) => {
       if (abort.signal.aborted) return;
-      if (result === 'found') setHighlightId(target.id);
-      else if (result === 'too_far') setTooFar(true);
+      const outcome = jumpOutcome(result, {
+        messages: chat.state.messages.length,
+        loadFailed: !!messagePage.error,
+      });
+      if (outcome === 'found') setHighlightId(target.id);
+      else if (outcome === 'too_far') setTooFar(true);
       else setJumpFailed(true);
     });
-  }, [target, jumpReady, loadUntil, jumpAttempt]);
+    // jumpStarted keeps a later change of these from starting a second jump.
+  }, [target, jumpReady, loadUntil, jumpAttempt, chat.state.messages.length, messagePage.error]);
   useEffect(
     () => () => {
       jumpAbort.current?.abort();

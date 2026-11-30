@@ -1,6 +1,13 @@
 import type { ListeningProvider, SpeechProvider } from '@twring/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Linking,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { twringApi } from '@/api';
 import { ApiError } from '@/api/client';
@@ -130,6 +137,7 @@ export default function VoiceAccountsScreen() {
         setSaving(false);
         stopEditing();
         playCallFeedback('connected');
+        AccessibilityInfo.announceForAccessibility(`${providerLabel(provider)} key saved`);
         keys.reload({ silent: true });
       },
       (reason: unknown) => {
@@ -155,6 +163,7 @@ export default function VoiceAccountsScreen() {
       () => {
         setRemoveBusy(false);
         setRemoving(undefined);
+        AccessibilityInfo.announceForAccessibility(`${providerLabel(provider)} key removed`);
         keys.reload({ silent: true });
       },
       (reason: unknown) => {

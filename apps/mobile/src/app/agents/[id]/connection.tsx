@@ -27,7 +27,7 @@ export const WEB_ATTENTION_COPY =
 export const AI_APP_COPY = 'This AI app connects to Twring from its own settings.';
 export const WORKING_COPY = 'Everything is working.';
 export const PHONE_OFFLINE_COPY = 'Connect your phone to the internet to check this agent.';
-export const UNTESTED_COPY = 'Test this agent from its page to check it.';
+export const UNTESTED_COPY = 'Call it once to check it works.';
 
 type Repair = { label: string; hint: string; open: () => void };
 

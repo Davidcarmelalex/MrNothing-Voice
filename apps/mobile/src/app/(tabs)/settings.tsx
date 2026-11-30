@@ -27,8 +27,14 @@ export default function SettingsScreen() {
   const demo = useDemoLine();
   const chatsAvailable = useChatList().available;
   const privateChats = usePrivateAvailability();
-  const { usage, voiceAccounts, voiceAccountsUnavailable, retryUsage, retryVoiceAccounts } =
-    useSettingsData();
+  const {
+    usage,
+    voiceAccounts,
+    voiceAccountsUnavailable,
+    hasAgents,
+    retryUsage,
+    retryVoiceAccounts,
+  } = useSettingsData();
   const selfhosted = server.kind === 'selfhost';
   const signedIn = auth.status === 'signed_in';
   const devBuild = __DEV__;
@@ -38,6 +44,7 @@ export default function SettingsScreen() {
     selfhosted,
     demo: demoOff(demo) ? 'off' : demoExhausted(demo) ? 'exhausted' : 'on',
     voiceAccounts,
+    hasAgents,
     privateChats,
     devBuild,
   };

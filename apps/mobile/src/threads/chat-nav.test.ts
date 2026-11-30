@@ -7,7 +7,7 @@ const router = vi.hoisted(() => ({
 }));
 vi.mock('expo-router', () => ({ router }));
 
-import { agentOffline, hardwareBack, jumpTarget, leaveChat } from './chat-nav';
+import { agentOffline, hardwareBack, jumpOutcome, jumpTarget, leaveChat } from './chat-nav';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -52,5 +52,19 @@ describe('agentOffline', () => {
     expect(agentOffline({ connector_removed: true })).toBe(true);
     expect(agentOffline({ connector_online: true })).toBe(false);
     expect(agentOffline({})).toBe(false);
+  });
+});
+
+describe('jumpOutcome', () => {
+  it('a failed first load is a load error, never too far back', () => {
+    expect(jumpOutcome('too_far', { messages: 0, loadFailed: true })).toBe('failed');
+  });
+  it('too far stays too far when the chat loaded', () => {
+    expect(jumpOutcome('too_far', { messages: 0, loadFailed: false })).toBe('too_far');
+    expect(jumpOutcome('too_far', { messages: 20, loadFailed: true })).toBe('too_far');
+  });
+  it('found and error pass through', () => {
+    expect(jumpOutcome('found', { messages: 1, loadFailed: false })).toBe('found');
+    expect(jumpOutcome('error', { messages: 1, loadFailed: false })).toBe('failed');
   });
 });

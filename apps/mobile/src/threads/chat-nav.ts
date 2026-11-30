@@ -40,3 +40,16 @@ export function jumpTarget(
   const number = Number(seq);
   return Number.isInteger(number) && number >= 0 ? { id: messageId, seq: number } : undefined;
 }
+
+/**
+ * What a finished search jump means for the screen. A chat whose first page failed to load has
+ * nothing to search in: that is a load error with Retry, never "too far back".
+ */
+export function jumpOutcome(
+  result: 'found' | 'too_far' | 'error',
+  chat: { messages: number; loadFailed: boolean },
+): 'found' | 'too_far' | 'failed' {
+  if (result === 'found') return 'found';
+  if (result === 'too_far' && !(chat.messages === 0 && chat.loadFailed)) return 'too_far';
+  return 'failed';
+}

@@ -86,7 +86,7 @@ const METHODS: { protocol: AgentProtocol; label: string; description: string }[]
   {
     protocol: 'openai-chat',
     label: 'OpenAI-style agent server',
-    description: 'OpenClaw and other agent servers that work like the ChatGPT API.',
+    description: 'OpenClaw and other agents that talk like ChatGPT.',
   },
 ];
 

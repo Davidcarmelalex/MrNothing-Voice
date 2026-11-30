@@ -28,11 +28,14 @@ export function useSettingsData(): {
   /** The voice service row is shown: the server has it, even when it did not answer just now. */
   voiceAccounts: boolean;
   voiceAccountsUnavailable: boolean;
+  /** The agents list came back with at least one agent; false while unknown or empty. */
+  hasAgents: boolean;
   retryUsage: () => Promise<void> | undefined;
   retryVoiceAccounts: () => Promise<void> | undefined;
 } {
   const [usage, setUsage] = useState<Usage>({ state: 'loading' });
   const [voice, setVoice] = useState<VoiceAccounts>('loading');
+  const [hasAgents, setHasAgents] = useState(false);
   const retrying = useRef<Record<string, AbortController | undefined>>({});
 
   const loadUsage = useCallback((signal: AbortSignal): Promise<void> | undefined => {
@@ -70,8 +73,20 @@ export function useSettingsData(): {
     );
   }, []);
 
+  const loadAgents = useCallback((signal: AbortSignal): void => {
+    const api = twringApi();
+    if (api === undefined) return;
+    api.listAgents(signal).then(
+      (agents) => {
+        if (!signal.aborted) setHasAgents(agents.length > 0);
+      },
+      () => undefined,
+    );
+  }, []);
+
   useFocusRefresh(() => {
     const controller = new AbortController();
+    loadAgents(controller.signal);
     void loadUsage(controller.signal);
     void languageStore.load(true);
     void loadVoice(controller.signal);
@@ -97,6 +112,7 @@ export function useSettingsData(): {
     usage,
     voiceAccounts: voice === 'on' || voice === 'unavailable',
     voiceAccountsUnavailable: voice === 'unavailable',
+    hasAgents,
     retryUsage: () => retry('usage', loadUsage),
     retryVoiceAccounts: () => retry('voice', loadVoice),
   };

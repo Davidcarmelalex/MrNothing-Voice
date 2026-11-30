@@ -364,7 +364,7 @@ describe('agent detail screen', () => {
       'connects to Twring from its own settings',
     );
     expect(await say({ protocol: 'cord-rest', status: 'untested' })).toContain(
-      'Test this agent from its page to check it.',
+      'Call it once to check it works.',
     );
     expect(await say({ connector_online: true, status: 'ok' })).toContain('Everything is working.');
     mocks.phoneOnline = false;
@@ -610,6 +610,22 @@ describe('agent detail screen', () => {
       tree.find((e) => e.props.accessibilityLabel?.startsWith('Call Home agent again'))?.props
         .accessibilityHint,
     ).toBe('Starts a call');
+  });
+
+  it('the Connection row hint promises a fix only when the page has one', async () => {
+    const hint = async (extra: object) => {
+      detail(extra);
+      return elements((await screen('index'))()).find((e) =>
+        e.props.accessibilityLabel?.startsWith('Connection,'),
+      )?.props.accessibilityHint;
+    };
+    expect(await hint({ protocol: 'cord-rest' })).toBe('Opens the fix for this agent');
+    expect(await hint({ protocol: 'cord-rest', can_edit: false })).toBe(
+      'Shows how Twring reaches this agent',
+    );
+    expect(await hint({ protocol: 'cord-connector', connector_online: false })).toBe(
+      'Shows how Twring reaches this agent',
+    );
   });
 
   it('confirms Clear, Delete and Start new with ConfirmSheet, never an Alert', async () => {
