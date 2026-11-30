@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  HOME_MISSED_LIMIT,
-  markSeenValue,
-  parseCallBack,
-  parseLastSeen,
-  unseenMissed,
-} from './missed';
+import { HOME_MISSED_LIMIT, parseCallBack, unseenMissed } from './missed';
 import type { HistoryEntry } from './protocol';
 
 const AGENT = 'agt_abcdefghij0123456789';
@@ -55,19 +49,6 @@ describe('unseenMissed', () => {
   it('ignores normal calls and exact last-seen ties', () => {
     expect(unseenMissed([call(t(5))], undefined)).toEqual([]);
     expect(unseenMissed([missed(1, t(5))], Date.parse(t(5)))).toEqual([]);
-  });
-});
-
-describe('last seen', () => {
-  it('round-trips the mark-seen value', () => {
-    const now = new Date('2026-10-01T10:00:00.000Z');
-    expect(parseLastSeen(markSeenValue(now))).toBe(now.getTime());
-  });
-
-  it('treats missing or garbage as never seen', () => {
-    expect(parseLastSeen(null)).toBeUndefined();
-    expect(parseLastSeen('nope')).toBeUndefined();
-    expect(parseLastSeen('-5')).toBeUndefined();
   });
 });
 

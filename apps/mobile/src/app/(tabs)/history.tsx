@@ -30,7 +30,7 @@ import {
 } from '@/ring/history';
 import type { HistoryEntry } from '@/ring/protocol';
 import { parseCallBack } from '@/ring/missed';
-import { markMissedSeen } from '@/ring/missed-seen';
+import { markMissedSeen, setMissedEntries } from '@/ring/missed-seen';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { space, type, usePalette } from '@/theme/tokens';
 
@@ -58,6 +58,9 @@ export default function HistoryScreen() {
     return api === undefined ? Promise.resolve<HistoryEntry[]>([]) : api.history(signal);
   }, []);
   const history = useResource(load);
+  useEffect(() => {
+    if (history.data) setMissedEntries(history.data);
+  }, [history.data]);
   const agents = useResource(
     useCallback((signal: AbortSignal): Promise<Agent[]> => {
       const api = twringApi();

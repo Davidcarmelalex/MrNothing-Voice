@@ -57,8 +57,13 @@ vi.mock('@/onboarding/state', () => ({
 vi.mock('@/onboarding/first-run', () => ({
   DEMO_TARGET: { agentId: 'demo', name: 'Twring demo' },
 }));
-vi.mock('@/ring/missed', () => ({ unseenMissed: () => [] }));
-vi.mock('@/ring/missed-seen', () => ({ markMissedSeen: vi.fn(), missedLastSeen: vi.fn() }));
+vi.mock('@/ring/missed-seen', () => ({
+  markAgentMissedSeen: vi.fn(),
+  setMissedEntries: vi.fn(),
+}));
+vi.mock('@/ring/use-missed', () => ({
+  useUnseenMissed: () => ({ agents: new Set<string>(), count: 0 }),
+}));
 vi.mock('@/theme/tokens', () => ({
   usePalette: () => ({}),
   space: { sm: 1, md: 1 },

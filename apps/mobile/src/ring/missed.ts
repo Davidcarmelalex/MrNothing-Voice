@@ -26,18 +26,6 @@ export function unseenMissed(
     .map(({ entry }) => entry);
 }
 
-/** Reads a stored "last seen" value; anything unreadable counts as never seen. */
-export function parseLastSeen(stored: string | null | undefined): number | undefined {
-  if (stored === null || stored === undefined) return undefined;
-  const value = Number(stored);
-  return Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
-/** The value to store when the owner has seen everything up to `now`. */
-export function markSeenValue(now: Date): string {
-  return String(now.getTime());
-}
-
 export interface CallBackLink {
   agentId: string;
   name?: string;

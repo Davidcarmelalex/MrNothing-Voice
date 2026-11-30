@@ -36,37 +36,28 @@ import {
   shouldShowOnboarding,
 } from '@/onboarding/state';
 import { DEMO_TARGET } from '@/onboarding/first-run';
-import { unseenMissed } from '@/ring/missed';
-import { markMissedSeen, missedLastSeen } from '@/ring/missed-seen';
+import { markAgentMissedSeen, setMissedEntries } from '@/ring/missed-seen';
+import { useUnseenMissed } from '@/ring/use-missed';
 import { radius, space, type, usePalette } from '@/theme/tokens';
 import { useChatList } from '@/threads/chats';
 import { sortChatAgents } from '@/threads/presentation';
 
 const savedAgents = agentCache();
 
-/** Agents with a missed ring the owner has not seen yet, and a way to mark them all seen. */
-function useUnseenMissed(): [ReadonlySet<string>, () => void] {
-  const [missed, setMissed] = useState<ReadonlySet<string>>(new Set());
-  // Also on return to the foreground: a ring missed while away shows without switching tabs.
+/** Keeps the shared missed-call list fresh, also on return to the foreground. */
+function useMissedRefresh(): void {
   useFocusRefresh(() => {
     const api = twringApi();
     if (!api) return;
     const controller = new AbortController();
-    void Promise.all([api.history(controller.signal), missedLastSeen()])
-      .then(([entries, seen]) => {
-        if (!controller.signal.aborted)
-          setMissed(new Set(unseenMissed(entries, seen).map((entry) => entry.agent_id)));
+    void api
+      .history(controller.signal)
+      .then((entries) => {
+        if (!controller.signal.aborted) setMissedEntries(entries);
       })
       .catch(() => undefined);
     return () => controller.abort();
   });
-  return [
-    missed,
-    () => {
-      setMissed(new Set());
-      void markMissedSeen();
-    },
-  ];
 }
 
 export default function AgentsScreen() {
@@ -77,7 +68,8 @@ export default function AgentsScreen() {
   );
   const agents = useResource(load, { pollMs: STATUS_POLL_MS, cache: savedAgents });
   const chats = useChatList();
-  const [missed, markSeen] = useUnseenMissed();
+  useMissedRefresh();
+  const { agents: missed } = useUnseenMissed();
   const auth = useAuth();
   const userId = firstRunUser(auth);
   const [firstRunLoaded, setFirstRunLoaded] = useState<
@@ -227,7 +219,7 @@ export default function AgentsScreen() {
               badge={row.unread}
               accessibilityLabel={row.accessibilityLabel}
               onPress={() => {
-                if (row.missed) markSeen();
+                if (row.missed) markAgentMissedSeen(agent.id);
                 router.push(
                   chats.available
                     ? { pathname: '/chats/[agentId]', params: { agentId: agent.id } }
@@ -241,7 +233,7 @@ export default function AgentsScreen() {
                     variant="outline"
                     disabled={row.call === 'disabled'}
                     onPress={() => {
-                      if (row.missed) markSeen();
+                      if (row.missed) markAgentMissedSeen(agent.id);
                       startCall({ agentId: agent.id, name: agent.name });
                     }}
                   />
