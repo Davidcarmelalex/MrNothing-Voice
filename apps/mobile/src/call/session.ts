@@ -19,7 +19,6 @@ import { playCallFeedback } from '@/platform/haptics';
 import { microphonePermission } from '@/platform/microphone';
 import { recordPerf } from '@/observability/perf';
 
-import '../demo/demo-line-wiring';
 import { createCallApi } from './api';
 import { AudioRoutes, type AudioRouteState } from './audio-routes';
 import { CallInterruption, type CallInterruptionState } from './call-interruption';

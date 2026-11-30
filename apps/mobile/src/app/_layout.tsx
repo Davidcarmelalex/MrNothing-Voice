@@ -47,7 +47,12 @@ import {
   within,
 } from '@/startup/root-gate';
 import { FONT_ASSETS } from '@/theme/fonts';
+// Demo line store: resets on sign-out and server change, remembers whether the line was on.
+import '@/demo/demo-line-wiring';
 import { callPalette } from '@/theme/tokens';
+
+/** Back from a screen opened with no history (a notification, a shortcut) lands on the tabs. */
+export const unstable_settings = { anchor: '(tabs)' };
 
 // WebRTC globals must exist before any LiveKit code runs.
 registerGlobals();
@@ -256,7 +261,7 @@ function RootLayout() {
                   }}
                 />
                 <Stack.Screen name="connect" />
-                <Stack.Screen name="dev-components" />
+                {__DEV__ && <Stack.Screen name="dev-components" />}
                 <Stack.Screen name="agents/[id]/index" />
                 <Stack.Screen name="agents/[id]/edit" />
                 <Stack.Screen name="agents/[id]/connection" />
@@ -264,6 +269,7 @@ function RootLayout() {
                 <Stack.Screen name="shortcut" />
                 <Stack.Screen name="settings/connected-apps" />
                 <Stack.Screen name="settings/feedback" />
+                <Stack.Screen name="settings/licences" />
                 <Stack.Screen name="settings/voice-accounts" />
                 <Stack.Screen name="language" />
                 <Stack.Screen name="agents/[id]/voice" />

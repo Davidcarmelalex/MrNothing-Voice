@@ -12,7 +12,6 @@ import { Screen } from '@/components/Screen';
 import { SignatureLine } from '@/components/SignatureLine';
 import { StepHeader } from '@/components/StepHeader';
 import { TextButton } from '@/components/TextButton';
-import '@/demo/demo-line-wiring';
 import { demoLine, useDemoWelcomeOn } from '@/demo/demo-line';
 import type { ReadinessId, ReadinessRow } from '@/ring/readiness';
 import { useReadiness } from '@/ring/use-readiness';
