@@ -52,7 +52,13 @@ import {
   secondsLeft,
   type IncomingInvite,
 } from '@/ring/invite-state';
-import { answerLabel, endedAnnouncement, micOffLine, REPLY_DECLINES } from '@/ring/incoming-copy';
+import {
+  AGENT_KIND_WAIT_MS,
+  answerLabel,
+  endedAnnouncement,
+  micOffLine,
+  REPLY_DECLINES,
+} from '@/ring/incoming-copy';
 import { DECLINE_NOTE_MAX, parsePush } from '@/ring/protocol';
 import { answerDeviceId, markRingHandled, setShowingInvite } from '@/ring/service';
 import { chatAnswerRoute } from '@/ring/answer-route';
@@ -181,16 +187,21 @@ export default function IncomingCallScreen() {
     const api = twringApi();
     if (!invite.agentId || api === undefined) return;
     const controller = new AbortController();
+    // Answering never waits on a lookup: after a moment, a ring is a call. The first answer wins.
+    const wait = setTimeout(() => setAiApp((known) => known ?? false), AGENT_KIND_WAIT_MS);
     void api.getAgent(invite.agentId, controller.signal).then(
       (agent) => {
         setAvatarPhoto({ id: agent.id, version: agent.avatar_version });
-        setAiApp(isAiApp(agent));
+        setAiApp((known) => known ?? isAiApp(agent));
       },
       () => {
         if (!controller.signal.aborted) setAiApp((known) => known ?? false);
       },
     );
-    return () => controller.abort();
+    return () => {
+      clearTimeout(wait);
+      controller.abort();
+    };
   }, [invite.agentId]);
   useEffect(() => {
     if (!invite.agentId) return;

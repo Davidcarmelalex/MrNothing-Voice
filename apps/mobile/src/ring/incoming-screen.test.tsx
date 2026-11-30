@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api/client';
 
+import { AGENT_KIND_WAIT_MS } from './incoming-copy';
 import { RING_RECHECK_MS } from './invite-state';
 
 /**
@@ -18,6 +19,7 @@ const hooks = vi.hoisted(() => ({
   cursor: 0,
   effectCursor: 0,
   dirty: false,
+  cached: undefined as { id: string; protocol: string }[] | undefined,
   appListeners: [] as ((next: string) => void)[],
   api: undefined as Record<string, unknown> | undefined,
 }));
@@ -115,7 +117,7 @@ vi.mock('@/api', () => ({ twringApi: () => hooks.api }));
 vi.mock('@/call/start', () => ({ startCall: vi.fn() }));
 vi.mock('@/agents/ai-app', async () => import('../agents/ai-app'));
 vi.mock('@/agents/agent-cache', () => ({
-  agentCache: () => ({ load: () => Promise.resolve(undefined) }),
+  agentCache: () => ({ load: () => Promise.resolve(hooks.cached) }),
 }));
 vi.mock('@/components/NoticeLine', () => ({ NoticeLine: 'NoticeLine' }));
 vi.mock('@/ring/incoming-copy', async () => import('./incoming-copy'));
@@ -224,6 +226,7 @@ function deferred<T>() {
 beforeEach(() => {
   vi.useFakeTimers();
   hooks.slots = [];
+  hooks.cached = undefined;
   hooks.effects = [];
   hooks.appListeners = [];
 });
@@ -313,5 +316,36 @@ describe('incoming ring screen re-checks', () => {
     render();
     expect(texts()).toContain('Your agent hung up');
     expect(tree.some((e) => e.props.accessibilityRole === 'alert')).toBe(false);
+  });
+
+  it('never makes Answer wait: a lookup that hangs falls back to a call after the wait', async () => {
+    hooks.api = {
+      getInvite: () => Promise.resolve(invite('pending')),
+      getAgent: () => new Promise(() => undefined),
+    };
+    render();
+    await flush();
+    render();
+    expect(tree.find((e) => e.props.accessibilityLabel === 'Answer: Ada')?.props.disabled).toBe(
+      true,
+    );
+    await vi.advanceTimersByTimeAsync(AGENT_KIND_WAIT_MS);
+    render();
+    expect(tree.find((e) => e.props.accessibilityLabel === 'Answer: Ada')?.props.disabled).toBe(
+      false,
+    );
+  });
+
+  it('shows Open chat when the saved agent list answers within the wait', async () => {
+    hooks.cached = [{ id: 'agt_one', protocol: 'mcp-app' }];
+    hooks.api = {
+      getInvite: () => Promise.resolve(invite('pending')),
+      getAgent: () => new Promise(() => undefined),
+    };
+    render();
+    await flush();
+    render();
+    await flush();
+    expect(tree.find((e) => e.props.accessibilityLabel === 'Open chat: Ada')).toBeDefined();
   });
 });

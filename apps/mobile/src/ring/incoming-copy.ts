@@ -2,6 +2,9 @@ import type { MicrophonePermission } from '../call/transport';
 
 import { endedCopy, type EndedWhy } from './invite-state';
 
+/** How long Answer waits to learn the agent kind before it treats the ring as a call. */
+export const AGENT_KIND_WAIT_MS = 1500;
+
 export const REPLY_DECLINES = 'This declines the call.';
 
 export function answerLabel(input: { aiApp: boolean; answering: boolean }): string {
