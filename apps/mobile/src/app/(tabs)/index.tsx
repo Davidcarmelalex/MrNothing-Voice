@@ -33,6 +33,7 @@ import {
   seenInProcess,
 } from '@/onboarding/state';
 import { DEMO_TARGET } from '@/onboarding/first-run';
+import { publishRecentShortcuts } from '@/platform/shortcuts';
 import { markAgentMissedSeen, setMissedEntries } from '@/ring/missed-seen';
 import { useUnseenMissed } from '@/ring/use-missed';
 import { radius, space, type, usePalette } from '@/theme/tokens';
@@ -49,8 +50,11 @@ function useMissedRefresh(): void {
     const controller = new AbortController();
     void api
       .history(controller.signal)
-      .then((entries) => {
-        if (!controller.signal.aborted) setMissedEntries(entries);
+      .then(async (entries) => {
+        if (controller.signal.aborted) return;
+        setMissedEntries(entries);
+        const list = await savedAgents.load();
+        if (list && !controller.signal.aborted) publishRecentShortcuts(entries, list);
       })
       .catch(() => undefined);
     return () => controller.abort();

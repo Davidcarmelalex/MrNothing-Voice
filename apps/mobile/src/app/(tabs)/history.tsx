@@ -30,6 +30,7 @@ import {
 } from '@/ring/history';
 import type { HistoryEntry } from '@/ring/protocol';
 import { parseCallBack } from '@/ring/missed';
+import { publishRecentShortcuts } from '@/platform/shortcuts';
 import { markMissedSeen, setMissedEntries } from '@/ring/missed-seen';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { space, type, usePalette } from '@/theme/tokens';
@@ -58,15 +59,16 @@ export default function HistoryScreen() {
     return api === undefined ? Promise.resolve<HistoryEntry[]>([]) : api.history(signal);
   }, []);
   const history = useResource(load);
-  useEffect(() => {
-    if (history.data) setMissedEntries(history.data);
-  }, [history.data]);
   const agents = useResource(
     useCallback((signal: AbortSignal): Promise<Agent[]> => {
       const api = twringApi();
       return api ? api.listAgents(signal) : Promise.resolve([]);
     }, []),
   );
+  useEffect(() => {
+    if (history.data) setMissedEntries(history.data);
+    if (history.data && agents.data) publishRecentShortcuts(history.data, agents.data);
+  }, [history.data, agents.data]);
   const avatarVersion = (agentId: string) =>
     agents.data?.find((agent) => agent.id === agentId)?.avatar_version;
   const params = useLocalSearchParams<{ call_back?: string; name?: string }>();

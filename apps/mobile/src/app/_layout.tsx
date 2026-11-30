@@ -1,5 +1,6 @@
 import { registerGlobals } from '@livekit/react-native';
 import { useFonts } from 'expo-font';
+import { useQuickActionRouting } from 'expo-quick-actions/router';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -50,6 +51,8 @@ if (!mobileEnv.ok || mobileEnv.env.CORD_ENV !== 'production') {
 function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
   const [fontsTimedOut, setFontsTimedOut] = useState(false);
+  // A long-press shortcut on the app icon opens /shortcut?agentId=... (spec 5.6).
+  useQuickActionRouting();
   const auth = useAuth();
   const access = useAccess();
   const accessIdentity = useAccessIdentity();
@@ -130,6 +133,7 @@ function RootLayout() {
                 <Stack.Screen name="agents/[id]/edit" />
                 <Stack.Screen name="agents/[id]/connection" />
                 <Stack.Screen name="chats/[agentId]" />
+                <Stack.Screen name="shortcut" />
                 <Stack.Screen name="settings/connected-apps" />
                 <Stack.Screen name="settings/feedback" />
                 <Stack.Screen name="settings/voice-accounts" />

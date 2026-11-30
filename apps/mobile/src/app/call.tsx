@@ -84,6 +84,7 @@ import {
 } from '@/onboarding/first-run';
 import { firstRunUser, rememberOnboardingSeen } from '@/onboarding/state';
 import { ringPlatform } from '@/platform/ring';
+import { publishRecentShortcuts } from '@/platform/shortcuts';
 import { connectionPill } from '@/theme/call-visuals';
 import { callPalette as palette, space, type } from '@/theme/tokens';
 import { useTimeLeftNotice } from '@/usage/useTimeLeftNotice';
@@ -660,6 +661,19 @@ function FinishedCall({
     // Finishing the demo call finishes first run (spec 5.3).
     if (finishedDemo && userId !== undefined) rememberOnboardingSeen(userId);
   }, [finishedDemo, userId]);
+  // A call that connected is now the newest in the history: refresh the icon shortcuts once.
+  const endedCallId =
+    call.status === 'ENDED' && view.connectedAt !== undefined ? call.callId : undefined;
+  useEffect(() => {
+    if (endedCallId === undefined) return;
+    const api = twringApi();
+    if (api === undefined) return;
+    const controller = new AbortController();
+    void Promise.all([api.history(controller.signal), api.listAgents(controller.signal)])
+      .then(([entries, agents]) => publishRecentShortcuts(entries, agents))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [endedCallId]);
   const actions = finishedActions({
     needsSettings,
     failed: failed !== undefined,
