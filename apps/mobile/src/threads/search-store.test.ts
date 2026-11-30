@@ -74,3 +74,48 @@ describe('removing the saved copy', () => {
     expect(sqlite.calls).toEqual(['delete', 'open', 'exec:empty', 'close', 'delete']);
   });
 });
+
+describe('wiping while search is still saving (sign-out crash, TWRING-APP-9)', () => {
+  function deferred() {
+    let resolve!: (value: null) => void;
+    const promise = new Promise<null>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+  const flush = () => new Promise((done) => setTimeout(done, 0));
+
+  it('waits for a running statement before closing the copy', async () => {
+    const store = sqliteSearchStore('acct-1');
+    const running = deferred();
+    sqlite.db.getFirstAsync.mockReturnValueOnce(running.promise);
+    const reading = store.isComplete('agt_1');
+    await flush();
+    sqlite.calls.length = 0;
+
+    const wiping = store.wipe();
+    await flush();
+    expect(sqlite.calls).not.toContain('close');
+
+    running.resolve(null);
+    await reading;
+    await wiping;
+    expect(sqlite.calls).toEqual(['close', 'delete']);
+  });
+
+  it('starts work asked for during a wipe only after the file is gone', async () => {
+    const store = sqliteSearchStore('acct-1');
+    const running = deferred();
+    sqlite.db.getFirstAsync.mockReturnValueOnce(running.promise);
+    const reading = store.isComplete('agt_1');
+    await flush();
+    sqlite.calls.length = 0;
+
+    const wiping = store.wipe();
+    const later = store.isComplete('agt_2');
+    await flush();
+    running.resolve(null);
+    await Promise.all([reading, wiping, later]);
+    expect(sqlite.calls).toEqual(['close', 'delete', 'open', 'exec:schema', 'exec:schema']);
+  });
+});
