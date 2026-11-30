@@ -160,7 +160,7 @@ vi.mock('@/theme/tokens', () => {
   return { callPalette: flat, glow: of(''), radius: flat, space: flat, type: of({}) };
 });
 
-const { default: IncomingCallScreen } = await import('../app/incoming/[inviteId]');
+const { default: IncomingCallScreen, receivedAtFrom } = await import('../app/incoming/[inviteId]');
 
 type Props = Record<string, unknown> & { children?: ReactNode };
 function elements(node: ReactNode): ReactElement<Props>[] {
@@ -347,5 +347,14 @@ describe('incoming ring screen re-checks', () => {
     render();
     await flush();
     expect(tree.find((e) => e.props.accessibilityLabel === 'Open chat: Ada')).toBeDefined();
+  });
+});
+
+describe('the ring countdown starts when the phone got the ring', () => {
+  it('uses the receipt time from the route, else the mount time', () => {
+    expect(receivedAtFrom('1000', 5000)).toBe(1000);
+    expect(receivedAtFrom(undefined, 5000)).toBe(5000);
+    expect(receivedAtFrom('not a time', 5000)).toBe(5000);
+    expect(receivedAtFrom('9000', 5000)).toBe(5000);
   });
 });

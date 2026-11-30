@@ -14,7 +14,10 @@ const store = vi.hoisted(() => {
 vi.mock('../platform/secure-store', () => ({ secureStore: store }));
 
 import {
+  decideFirstRunRoute,
   firstRunDecision,
+  firstRunOpening,
+  openFirstRun,
   firstRunUser,
   loadOnboardingSeen,
   onboardingWritesSettled,
@@ -24,6 +27,7 @@ import {
   SEEN_ACCOUNTS_MAX,
   seenForUser,
   seenInProcess,
+  setSeenWriteTimersForTests,
   withSeenAccount,
 } from './state';
 
@@ -64,15 +68,14 @@ describe('in-process seen flag', () => {
 });
 
 describe('first run decision', () => {
-  const base = { agentCount: 0, stale: false, seen: false, shownThisRun: false };
+  const base = { agentCount: 0, stale: false, seen: false };
   it('waits for a fresh list and the stored flag', () => {
     expect(firstRunDecision({ ...base, agentCount: undefined })).toBe('wait');
     expect(firstRunDecision({ ...base, stale: true })).toBe('wait');
     expect(firstRunDecision({ ...base, seen: undefined })).toBe('wait');
   });
-  it('shows for a fresh empty list once per app run', () => {
+  it('shows for a fresh empty list', () => {
     expect(firstRunDecision(base)).toBe('show');
-    expect(firstRunDecision({ ...base, shownThisRun: true })).toBe('skip');
   });
   it('skips and remembers for a fresh list with agents', () => {
     expect(firstRunDecision({ ...base, agentCount: 2 })).toBe('skip-and-remember');
@@ -159,5 +162,150 @@ describe('seen accounts', () => {
     expect(store.setItemAsync).not.toHaveBeenCalled();
     expect(JSON.parse(store.items.get('twring.onboarding_seen') ?? '[]')).toEqual(['user-z']);
     expect(await loadOnboardingSeen('user-a')).toBe(true);
+  });
+});
+
+describe('first run is decided at the root', () => {
+  beforeEach(() => {
+    store.items.clear();
+    resetOnboardingStateForTests();
+  });
+  const signal = () => new AbortController().signal;
+  const none = () => Promise.resolve(undefined);
+
+  it('a new person with no agents goes to first run', async () => {
+    const listAgents = vi.fn(() => Promise.resolve([]));
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('onboarding');
+  });
+
+  it('another account on the same phone gets its own first run', async () => {
+    const listAgents = () => Promise.resolve([]);
+    await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() });
+    expect(
+      await decideFirstRunRoute({ userId: 'u2', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('onboarding');
+  });
+
+  it('a decision stuck on a read gives Agents at the overall cap', async () => {
+    let fire: (() => void) | undefined;
+    const timers = {
+      now: () => 0,
+      setTimeout: (run: () => void) => {
+        fire ??= run;
+        return () => undefined;
+      },
+    };
+    const result = decideFirstRunRoute({
+      userId: 'u1',
+      loadSaved: () => new Promise<undefined>(() => undefined),
+      listAgents: undefined,
+      signal: signal(),
+      timers,
+    });
+    fire?.();
+    expect(await result).toBe('agents');
+  });
+
+  it('the first run cover lifts after the cap if onboarding never lays out', () => {
+    let fire: (() => void) | undefined;
+    openFirstRun('u1', {
+      now: () => 0,
+      setTimeout: (run) => {
+        fire = run;
+        return () => undefined;
+      },
+    });
+    expect(firstRunOpening()).toBe('u1');
+    fire?.();
+    expect(firstRunOpening()).toBeUndefined();
+  });
+
+  it('an account already done with first run opens Agents without loading the list', async () => {
+    rememberOnboardingSeen('u1');
+    await onboardingWritesSettled();
+    const listAgents = vi.fn(() => Promise.resolve([]));
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('agents');
+    expect(listAgents).not.toHaveBeenCalled();
+  });
+
+  it('a person with agents opens Agents and is remembered', async () => {
+    const listAgents = () => Promise.resolve([{ id: 'a' }]);
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('agents');
+    expect(seenInProcess('u1')).toBe(true);
+  });
+
+  it('a failed list opens Agents, not first run', async () => {
+    const listAgents = () => Promise.reject(new Error('offline'));
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('agents');
+  });
+
+  it('a list slower than the timeout opens Agents', async () => {
+    const listAgents = (s: AbortSignal) =>
+      new Promise<never>((_, reject) => s.addEventListener('abort', () => reject(new Error('x'))));
+    expect(
+      await decideFirstRunRoute({
+        userId: 'u1',
+        loadSaved: none,
+        listAgents,
+        signal: signal(),
+        timeoutMs: 5,
+      }),
+    ).toBe('agents');
+  });
+
+  it('a saved list with agents opens Agents at once, remembered, with no fetch', async () => {
+    const listAgents = vi.fn(() => Promise.resolve([]));
+    const loadSaved = () => Promise.resolve([{ id: 'a' }]);
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved, listAgents, signal: signal() }),
+    ).toBe('agents');
+    expect(listAgents).not.toHaveBeenCalled();
+    expect(seenInProcess('u1')).toBe(true);
+  });
+
+  it('no server to ask opens Agents, not first run', async () => {
+    expect(
+      await decideFirstRunRoute({
+        userId: 'u1',
+        loadSaved: none,
+        listAgents: undefined,
+        signal: signal(),
+      }),
+    ).toBe('agents');
+  });
+});
+
+describe('remembered-account writes are capped', () => {
+  beforeEach(() => {
+    store.items.clear();
+    resetOnboardingStateForTests();
+  });
+
+  it('a hung store read does not hold the next write', async () => {
+    const fire: Array<() => void> = [];
+    setSeenWriteTimersForTests({
+      now: () => 0,
+      setTimeout: (run) => {
+        fire.push(run);
+        return () => undefined;
+      },
+    });
+    store.getItemAsync.mockImplementationOnce(() => new Promise<string | null>(() => undefined));
+    rememberOnboardingSeen('user-a');
+    rememberOnboardingSeen('user-b');
+    await new Promise((done) => setTimeout(done, 0));
+    fire.splice(0).forEach((run) => run());
+    await new Promise((done) => setTimeout(done, 0));
+    fire.splice(0).forEach((run) => run());
+    await onboardingWritesSettled();
+    expect(store.items.get('twring.onboarding_seen')).toContain('user-b');
   });
 });

@@ -26,6 +26,8 @@ interface SettingsRowProps {
   value?: string;
   onPress?: () => void;
   accessibilityHint?: string;
+  /** Overrides the spoken label (default: label, then value). */
+  accessibilityLabel?: string;
   divider?: boolean;
   icon?: IconName;
   danger?: boolean;
@@ -40,6 +42,7 @@ export function SettingsRow({
   value,
   onPress,
   accessibilityHint,
+  accessibilityLabel,
   divider = true,
   icon,
   danger = false,
@@ -100,7 +103,9 @@ export function SettingsRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={value !== undefined ? `${label}, ${value}` : label}
+      accessibilityLabel={
+        accessibilityLabel ?? (value !== undefined ? `${label}, ${value}` : label)
+      }
       accessibilityHint={accessibilityHint}
       onPress={onPress}
       style={({ pressed }) => [styles.row, line, { opacity: pressed ? 0.6 : 1 }]}

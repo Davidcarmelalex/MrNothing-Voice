@@ -35,6 +35,7 @@ vi.mock('@/auth', () => ({
   apiAuth: () => undefined,
   setBeforeSignOut: (hook: () => Promise<void>) => void h.signOutHooks.push(hook),
 }));
+vi.mock('../demo/demo-line-wiring', () => ({}));
 vi.mock('@/api', () => ({ twringApi: () => ({}) }));
 vi.mock('@/config/env', () => ({
   mobileEnv: { ok: true, env: { CORD_ENV: 'development', API_BASE_URL: 'http://build.example' } },

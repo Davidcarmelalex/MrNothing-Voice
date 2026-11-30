@@ -60,3 +60,8 @@ export const PRIVACY_SECTIONS: readonly { title: string; body: readonly string[]
 ];
 
 export const PRIVACY_POLICY_URL = 'https://twring.com/privacy';
+export const TERMS_URL = 'https://twring.com/terms/';
+
+/** The one honest line Settings shows above the data rows (UX spec 5.13). */
+export const PRIVACY_SUMMARY =
+  'Twring never records call audio. Call transcripts are saved in a chat only if you turn that on.';

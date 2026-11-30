@@ -72,3 +72,45 @@ it('forwards the hint to a pressable row and a plain one', () => {
   expect(main(pressable).props.accessibilityHint).toBe('Calls back');
   expect(main(plain).props.accessibilityHint).toBe('Opens chat');
 });
+
+function texts(node: ReactNode, out: ReactElement<{ numberOfLines?: number }>[] = []) {
+  Children.forEach(node, (child) => {
+    if (!isValidElement(child)) return;
+    const el = child as ReactElement<{ numberOfLines?: number; children?: ReactNode }>;
+    if (el.props.numberOfLines !== undefined) out.push(el);
+    texts(el.props.children, out);
+  });
+  return out;
+}
+
+it('keeps the title and a chat preview on one line by default; the reason line wraps to two', () => {
+  const row = ListRow({
+    avatar: null,
+    title: 'Hermes',
+    line: 'A long last message that would push the row to two lines',
+    line2: 'No answer',
+    accessibilityLabel: 'Hermes',
+  });
+  expect(texts(row).map((t) => t.props.numberOfLines)).toEqual([1, 1, 2]);
+});
+
+it('lets a status line take two lines with lineLines', () => {
+  const row = ListRow({
+    avatar: null,
+    title: 'Hermes',
+    line: 'Offline: check your computer is on',
+    lineLines: 2,
+    accessibilityLabel: 'Hermes',
+  });
+  expect(texts(row).map((t) => t.props.numberOfLines)).toEqual([1, 2]);
+});
+
+it('lets an action title take two lines with titleLines', () => {
+  const row = ListRow({
+    avatar: null,
+    title: 'Connect another agent',
+    titleLines: 2,
+    accessibilityLabel: 'x',
+  });
+  expect(texts(row)[0]?.props.numberOfLines).toBe(2);
+});

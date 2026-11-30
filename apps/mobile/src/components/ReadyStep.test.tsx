@@ -36,7 +36,8 @@ vi.mock('@/api', () => ({
   apiErrorCopy: () => ({ message: '', retryable: false }),
 }));
 
-import { readyActions, testRingNotice } from './ReadyStep';
+import { testRingNotice } from '../ring/test-ring';
+import { readyActions } from './ReadyStep';
 
 describe('Ready', () => {
   it('calls an agent first, and tests the ring for an AI app', () => {

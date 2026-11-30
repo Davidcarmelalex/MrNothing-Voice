@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { readinessRows, thingsToFix } from './readiness';
+import { readinessRows, readyToRingValue, thingsToFix } from './readiness';
 
 const allOn = {
   notifications: true,
@@ -115,4 +115,23 @@ it('has plain copy: no jargon, no em dash', () => {
   });
   const text = rows.map((r) => `${r.title} ${r.reason} ${r.hint ?? ''}`).join(' ');
   expect(text).not.toMatch(/\u2014|intent|MCP|connector|API/);
+});
+
+it('says All set, 1 thing to fix, or N things to fix (DND never counts)', () => {
+  const input = { ringSupported: true, microphone: 'granted' as const };
+  const android = (ring: typeof allOn) => readinessRows({ ...input, platform: 'android', ring });
+  expect(readyToRingValue(android({ ...allOn, dndBypass: false }))).toBe('All set');
+  expect(readyToRingValue(android({ ...allOn, battery: false }))).toBe('1 thing to fix');
+  expect(readyToRingValue(android({ ...allOn, battery: false, fullScreen: false }))).toBe(
+    '2 things to fix',
+  );
+  // iOS has two rows, so at most two things to fix.
+  const ios = readinessRows({
+    ...input,
+    platform: 'ios',
+    ring: { ...allOn, notifications: false },
+    microphone: 'denied',
+  });
+  expect(ios).toHaveLength(2);
+  expect(readyToRingValue(ios)).toBe('2 things to fix');
 });

@@ -73,6 +73,7 @@ interface SetupOptions {
   noDemoLine?: boolean;
   dailyLimits?: DailyLimits;
   demoLimits?: Pick<DailyLimits, 'admit' | 'refund'>;
+  demoEnabled?: boolean;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -89,7 +90,9 @@ function setup(options: SetupOptions = {}) {
       allowTestLine: false,
       resolveAgent: () => Promise.resolve(undefined),
       ...(options.dailyLimits && { dailyLimits: options.dailyLimits }),
-      ...(!options.noDemoLine && { demoLine: { limits: options.demoLimits ?? counter } }),
+      ...(!options.noDemoLine && {
+        demoLine: { enabled: options.demoEnabled ?? true, limits: options.demoLimits ?? counter },
+      }),
     },
   });
   closers.push(() => app.close());
@@ -131,6 +134,17 @@ describe('the demo line over the API', () => {
       message: "You've had today's 3 demo calls. Connect your own agent to keep talking.",
       resets_at: '2026-12-02T00:00:00.000Z',
     });
+  });
+
+  it('refuses a demo call with 404 demo_unavailable when the line is off, counting nothing', async () => {
+    const { call, counter } = setup({ demoEnabled: false });
+    const refused = await call();
+    expect(refused.statusCode).toBe(404);
+    expect(errorResponseSchema.parse(refused.json()).error).toMatchObject({
+      code: 'demo_unavailable',
+      message: 'The demo line is not available right now. Connect your own agent to call it.',
+    });
+    expect((await counter.usage('user-1')).calls_used).toBe(0);
   });
 
   it('does not count a call refused because one is in progress', async () => {
@@ -178,7 +192,7 @@ describe('the demo line over the API', () => {
 });
 
 describe('an answered test ring', () => {
-  async function answer() {
+  async function answer(enabled = true) {
     const env = loadGatewayEnv(gatewayEnvFixture({ CALL_MAX_DURATION_S: '1800' }));
     const { registry, scheduler, transports } = makeRegistry(env);
     const counter = demoCounter();
@@ -188,7 +202,7 @@ describe('an answered test ring', () => {
       createRatePerMinute: 100,
       allowTestLine: false,
       userFor: () => 'user-1',
-      demoLine: { limits: counter },
+      demoLine: { enabled, limits: counter },
     });
     app.post('/ring-answer', async (request, reply) => {
       const created = await start(request, reply, DEMO_AGENT_ID, { openingTurn: TEST_RING_TURN });
@@ -210,5 +224,11 @@ describe('an answered test ring', () => {
     scheduler.advance(1_000);
     await flushMicrotasks();
     expect(transports[0]?.endReasons).toEqual(['max_duration']);
+  });
+
+  it('still starts when the demo line is off, and leaves the demo counter alone', async () => {
+    const { response, counter } = await answer(false);
+    expect(response.statusCode).toBe(201);
+    expect((await counter.usage('user-1')).calls_used).toBe(0);
   });
 });

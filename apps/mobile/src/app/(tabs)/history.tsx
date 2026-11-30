@@ -227,6 +227,7 @@ export default function HistoryScreen() {
                           ? `Missed · ${row.when}`
                           : `${row.outcome} · ${row.when} · ${row.duration}`
                       }
+                      lineLines={2}
                       lineTone={row.kind === 'missed' || row.failed ? 'danger' : 'secondary'}
                       {...(missed && reason ? { line2: reason } : {})}
                       accessibilityLabel={row.accessibilityLabel}

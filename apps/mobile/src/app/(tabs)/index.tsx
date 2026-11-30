@@ -1,6 +1,6 @@
 import type { Agent } from '@twring/contracts';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { agentCache, OFFLINE_SAVED_AGENTS } from '@/agents/agent-cache';
@@ -12,26 +12,18 @@ import { Avatar } from '@/components/Avatar';
 import { TwringLockup } from '@/components/Brand';
 import { CallButton } from '@/components/CallButton';
 import { ErrorNotice } from '@/components/ErrorNotice';
+import { HelpButton } from '@/components/HelpButton';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 import { ListRow } from '@/components/ListRow';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
 import { Skeleton } from '@/components/Skeleton';
-import { TextButton } from '@/components/TextButton';
 import { mobileEnv } from '@/config/env';
+import { demoExhausted, demoLine, demoOff, useDemoLine } from '@/demo/demo-line';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { STATUS_POLL_MS, useResource } from '@/hooks/useResource';
-import {
-  firstRunDecision,
-  firstRunShownThisRun,
-  firstRunUser,
-  loadOnboardingSeen,
-  noteFirstRunShown,
-  rememberOnboardingSeen,
-  seenForUser,
-  seenInProcess,
-} from '@/onboarding/state';
+import { firstRunUser, rememberOnboardingSeen } from '@/onboarding/state';
 import { DEMO_TARGET } from '@/onboarding/first-run';
 import { publishRecentShortcuts, shortcutsGeneration } from '@/platform/shortcuts';
 import { markAgentMissedSeen, missedGeneration, setMissedEntries } from '@/ring/missed-seen';
@@ -39,6 +31,7 @@ import { useUnseenMissed } from '@/ring/use-missed';
 import { radius, space, type, usePalette } from '@/theme/tokens';
 import { useChatList } from '@/threads/chats';
 import { sortChatAgents } from '@/threads/presentation';
+import { demoBackPhrase, demoExhaustedA11yLabel } from '@/usage/copy';
 
 const savedAgents = agentCache();
 
@@ -65,8 +58,21 @@ function useMissedRefresh(): void {
   });
 }
 
+/** Reads whether the demo line is on and how many calls are left; a failed read changes nothing. */
+function useDemoRefresh(): void {
+  useFocusRefresh(() => {
+    const api = twringApi();
+    if (!api) return;
+    const controller = new AbortController();
+    void demoLine.load(api, controller.signal);
+    return () => controller.abort();
+  });
+}
+
 export default function AgentsScreen() {
   const palette = usePalette();
+  const demo = useDemoLine();
+  useDemoRefresh();
   const load = useCallback(
     (signal: AbortSignal) => twringApi()?.listAgents(signal) ?? Promise.resolve<Agent[]>([]),
     [],
@@ -77,37 +83,13 @@ export default function AgentsScreen() {
   const { agents: missed } = useUnseenMissed();
   const auth = useAuth();
   const userId = firstRunUser(auth);
-  const [firstRunLoaded, setFirstRunLoaded] = useState<
-    { userId: string; value: boolean } | undefined
-  >(undefined);
-  // Keyed by account: another account's flag never decides this one's first run.
-  const firstRunSeen =
-    userId !== undefined && seenInProcess(userId) ? true : seenForUser(firstRunLoaded, userId);
+  // First run is decided at the root before this screen shows (spec 5.3); an empty list shows its
+  // own empty state. A person with agents is still marked done with first run here.
+  const agentCount = agents.stale ? undefined : agents.data?.length;
   useEffect(() => {
-    if (userId === undefined) return;
-    let live = true;
-    void loadOnboardingSeen(userId).then((value) => {
-      if (live) setFirstRunLoaded({ userId, value });
-    });
-    return () => {
-      live = false;
-    };
-  }, [userId]);
-  useEffect(() => {
-    if (userId === undefined) return;
-    const decision = firstRunDecision({
-      agentCount: agents.data?.length,
-      stale: agents.stale,
-      seen: firstRunSeen,
-      shownThisRun: firstRunShownThisRun(),
-    });
-    if (decision === 'show') {
-      noteFirstRunShown();
-      router.replace('/onboarding');
-    } else if (decision === 'skip-and-remember') {
+    if (userId !== undefined && agentCount !== undefined && agentCount > 0)
       rememberOnboardingSeen(userId);
-    }
-  }, [agents.data, agents.stale, firstRunSeen, userId]);
+  }, [agentCount, userId]);
   useEffect(() => {
     if (!mobileEnv.ok) console.warn('[twring] missing configuration', mobileEnv.issues.join('; '));
   }, []);
@@ -178,19 +160,35 @@ export default function AgentsScreen() {
             : 'No agents yet. Connect one to start a chat or call.'}
         </Text>
       )}
-      {empty && (
+      {empty && !demoOff(demo) && (
         <ListRow
           avatar={<Avatar id={DEMO_TARGET.agentId} name={DEMO_TARGET.name} size={48} online />}
           title={DEMO_TARGET.name}
-          line="Hear how a call feels. 2 minutes."
-          accessibilityLabel="Twring demo, hear how a call feels"
-          onPress={() => startCall(DEMO_TARGET)}
+          lineLines={2}
+          line={
+            demoExhausted(demo)
+              ? `Demo calls are back ${demoBackPhrase(typeof demo === 'string' ? undefined : demo.resetsAt, new Date())}`
+              : 'Hear how a call feels. 2 minutes.'
+          }
+          accessibilityLabel={
+            demoExhausted(demo)
+              ? demoExhaustedA11yLabel(
+                  demoBackPhrase(typeof demo === 'string' ? undefined : demo.resetsAt, new Date()),
+                )
+              : 'Twring demo, hear how a call feels'
+          }
+          accessibilityHint={demoExhausted(demo) ? `Opens ${CONNECT_FIRST}` : undefined}
+          onPress={() => (demoExhausted(demo) ? router.push('/connect') : startCall(DEMO_TARGET))}
           right={
-            <CallButton
-              name={DEMO_TARGET.name}
-              variant="outline"
-              onPress={() => startCall(DEMO_TARGET)}
-            />
+            demoExhausted(demo) ? (
+              <Icon name="chev" size={20} color={palette.textTertiary} />
+            ) : (
+              <CallButton
+                name={DEMO_TARGET.name}
+                variant="outline"
+                onPress={() => startCall(DEMO_TARGET)}
+              />
+            )
           }
         />
       )}
@@ -221,6 +219,7 @@ export default function AgentsScreen() {
               meta={row.time}
               metaTone={row.unread ? 'accent' : 'tertiary'}
               line={row.line}
+              lineLines={row.lineLines}
               lineTone={row.lineTone}
               badge={row.unread}
               accessibilityLabel={row.accessibilityLabel}
@@ -243,9 +242,8 @@ export default function AgentsScreen() {
                     }}
                   />
                 ) : row.action === 'help' ? (
-                  <TextButton
-                    label="Help"
-                    accessibilityLabel={`Help: ${agent.name} is offline`}
+                  <HelpButton
+                    name={agent.name}
                     onPress={() =>
                       router.push({ pathname: '/agents/[id]', params: { id: agent.id } })
                     }
@@ -272,6 +270,7 @@ export default function AgentsScreen() {
               </View>
             }
             title={CONNECT_ANOTHER}
+            titleLines={2}
             accessibilityLabel={CONNECT_ANOTHER}
             onPress={() => router.push('/connect')}
           />

@@ -282,6 +282,8 @@ export const gatewayEnvSchema = z
 
     /** Kill switch: false makes POST /v1/calls refuse new calls. Active calls are unaffected. */
     CALLS_ENABLED: envBoolean.default(true),
+    /** The built-in demo line. Off refuses demo calls (404 demo_unavailable); the test ring still works. */
+    DEMO_LINE_ENABLED: envBoolean.default(true),
     CALL_MAX_CONCURRENT: z.coerce.number().int().min(1).max(1000).default(4),
     CALL_MAX_DURATION_S: z.coerce
       .number()

@@ -14,6 +14,8 @@ import { TextButton } from '@/components/TextButton';
 import { Waveform } from '@/components/Waveform';
 import { REDESIGN } from '@/config/redesign';
 import { playCallFeedback } from '@/platform/haptics';
+import { openLegal } from '@/settings/open-legal';
+import { TERMS_URL } from '@/privacy/policy-sections';
 import { SavedServers } from '@/servers/saved-servers';
 import { space, type, usePalette } from '@/theme/tokens';
 
@@ -31,9 +33,16 @@ export default function SignInScreen() {
   const notice = auth.status === 'signed_out' ? auth.notice : undefined;
   const apple = authController()?.appleAvailable === true;
 
+  // The page not opening is rare; the notice below the sign-in text says what to do.
+  async function openTerms() {
+    const failed = await openLegal(TERMS_URL);
+    if (failed !== undefined) setError(failed);
+  }
+
   const links = (
     <View style={styles.links}>
       <TextButton label="Privacy" onPress={() => router.push('/privacy')} />
+      <TextButton label="Terms" onPress={() => void openTerms()} />
       <TextButton
         label={more ? 'Fewer options' : 'More options'}
         expanded={more}

@@ -33,6 +33,12 @@ vi.mock('@/components/TextButton', () => ({ TextButton: 'TextButton' }));
 vi.mock('@/components/StepHeader', () => ({ StepHeader: 'StepHeader' }));
 vi.mock('@/components/ReadinessChecklist', () => ({ ReadinessChecklist: 'ReadinessChecklist' }));
 vi.mock('@/ring/use-readiness', () => ({ useReadiness: () => ({ rows: [], fix: vi.fn() }) }));
+vi.mock('@/demo/demo-line-wiring', () => ({}));
+vi.mock('@/api', () => ({ twringApi: () => undefined }));
+vi.mock('@/demo/demo-line', () => ({
+  demoLine: { load: vi.fn() },
+  useDemoWelcomeOn: () => true,
+}));
 vi.mock('@/call/start', () => ({ startCall: vi.fn() }));
 vi.mock('@/auth', () => ({ useAuth: () => ({ status: 'signed_in', userId: 'u1' }) }));
 vi.mock('./state', () => ({
@@ -58,12 +64,25 @@ it('Welcome has one primary action, a quiet demo and a way out', () => {
   const onConnect = vi.fn();
   const onDemo = vi.fn();
   const onLater = vi.fn();
-  const nodes = tree(WelcomePage({ onConnect, onDemo, onLater }));
+  const nodes = tree(WelcomePage({ onConnect, onDemo, onLater, demoOn: true }));
   const primary = nodes.filter((n) => n.type === 'PrimaryButton');
   expect(primary.map((n) => n.props.label)).toEqual(['Connect my agent']);
   const quiet = nodes.filter((n) => n.type === 'TextButton').map((n) => n.props.label);
   expect(quiet).toEqual(['Hear a demo first', 'Not now']);
   expect(nodes.some((n) => n.props.children === 'About 2 minutes.')).toBe(true);
+});
+
+it('Welcome hides the demo choice when the demo line is off', () => {
+  const nodes = tree(
+    WelcomePage({ onConnect: vi.fn(), onDemo: vi.fn(), onLater: vi.fn(), demoOn: false }),
+  );
+  expect(nodes.filter((n) => n.type === 'TextButton').map((n) => n.props.label)).toEqual([
+    'Not now',
+  ]);
+  expect(nodes.filter((n) => n.type === 'PrimaryButton').map((n) => n.props.label)).toEqual([
+    'Connect my agent',
+  ]);
+  expect(nodes.some((n) => n.props.children === 'About 2 minutes.')).toBe(false);
 });
 
 it('Step 1 shows step 1 of 3, the checklist, and Continue that always works', () => {

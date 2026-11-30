@@ -112,3 +112,41 @@ describe('app config push environment', () => {
     expect(config.ios?.entitlements?.['aps-environment']).toBe(environment);
   });
 });
+
+describe('app config purpose strings', () => {
+  /** A reason that is only a placeholder would be rejected by App Review and says nothing to people. */
+  const PLACEHOLDER =
+    /^(todo|tbd|fixme|lorem|placeholder|test|\.\.\.|x+)\b|allow \$\(PRODUCT_NAME\)/i;
+
+  /** The iOS reasons: every NS*UsageDescription in infoPlist, and every *Permission text a plugin sets. */
+  function purposeStrings(config: ExpoConfig): [string, unknown][] {
+    const found: [string, unknown][] = [];
+    const infoPlist = config.ios?.infoPlist ?? {};
+    for (const [key, value] of Object.entries(infoPlist)) {
+      if (/^NS.*UsageDescription$/.test(key)) found.push([key, value]);
+    }
+    for (const plugin of config.plugins ?? []) {
+      if (!Array.isArray(plugin) || typeof plugin[1] !== 'object' || plugin[1] === null) continue;
+      for (const [key, value] of Object.entries(plugin[1] as Record<string, unknown>)) {
+        if (/Permission$/.test(key) && typeof value !== 'boolean') {
+          found.push([`${String(plugin[0])}.${key}`, value]);
+        }
+      }
+    }
+    return found;
+  }
+
+  it('gives every permission a real, non-placeholder reason, in every build', async () => {
+    for (const variant of ['development', 'staging', 'production']) {
+      const strings = purposeStrings(await configFor(variant));
+      // The microphone and the camera are the minimum this app asks for.
+      expect(strings.map(([key]) => key)).toContain('NSMicrophoneUsageDescription');
+      for (const [key, value] of strings) {
+        expect(typeof value, key).toBe('string');
+        const text = String(value).trim();
+        expect(text.length, key).toBeGreaterThan(20);
+        expect(PLACEHOLDER.test(text), key).toBe(false);
+      }
+    }
+  });
+});

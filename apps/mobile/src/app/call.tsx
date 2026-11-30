@@ -63,6 +63,7 @@ import { createFeedbackSender } from '@/call/feedback-draft';
 import { activeWave, hearingLabel, ringKey } from '@/call/portrait';
 import { callLook, waveIntensity } from '@/call/wave';
 import { ApprovalCard } from '@/components/ApprovalCard';
+import { statusLineCount, statusLineMinHeight } from '@/components/call/status-height';
 import { Avatar } from '@/components/Avatar';
 import { CallControl } from '@/components/CallControl';
 import { CallBackButton } from '@/components/call/CallBackButton';
@@ -429,17 +430,20 @@ function ActiveCall({
 
         <View accessibilityLiveRegion="polite" style={styles.statusBlock}>
           <Text
-            numberOfLines={1}
+            numberOfLines={statusLineCount(fontScale)}
             style={[
               type.headline,
               styles.statusLabel,
-              { color: statusColor },
+              { color: statusColor, minHeight: statusLineMinHeight(19, fontScale) },
               status === 'AGENT_WORKING' && !showMuted && styles.italic,
             ]}
           >
             {statusText || ' '}
           </Text>
-          <Text numberOfLines={1} style={[type.caption, styles.detail]}>
+          <Text
+            numberOfLines={statusLineCount(fontScale)}
+            style={[type.caption, styles.detail, { minHeight: statusLineMinHeight(13, fontScale) }]}
+          >
             {detail ?? ' '}
           </Text>
           <View style={styles.clockRow}>
@@ -714,6 +718,7 @@ function FinishedCall({
     failed: failed !== undefined,
     retryable: failed?.retryable === true,
     demo,
+    demoRefused: failed?.code === 'DEMO_LIMIT_REACHED' || failed?.code === 'DEMO_UNAVAILABLE',
     lost: lostCall(call, view.connectedAt),
   });
   const run = (does: FinishedAction['does']) => {
@@ -787,11 +792,13 @@ function FinishedCall({
           {failed !== undefined && (
             <>
               <Text style={[type.body, styles.outcomeDetail]}>{failed.message}</Text>
-              <Text
-                selectable
-                accessibilityLabel={`Reference code ${reference(failed)}`}
-                style={[type.caption, styles.outcomeCode]}
-              >{`Reference: ${reference(failed)}`}</Text>
+              {!NO_REFERENCE.has(failed.code) && (
+                <Text
+                  selectable
+                  accessibilityLabel={`Reference code ${reference(failed)}`}
+                  style={[type.caption, styles.outcomeCode]}
+                >{`Reference: ${reference(failed)}`}</Text>
+              )}
               {failed.code === 'AGENT_OFFLINE' && (
                 <OfflineHelp
                   protocol={protocol ?? 'cord-connector'}
@@ -1031,6 +1038,13 @@ function replyLabel(reply: { text: string; final: boolean }, speaking: boolean):
   const readable = readableReply(reply.text, reply.final && !speaking);
   return readable === '' ? 'Agent' : `Agent: ${readable}`;
 }
+
+/** Refusals that are not faults: nothing for support to look up, so no Reference line. */
+const NO_REFERENCE: ReadonlySet<string> = new Set([
+  'DEMO_LIMIT_REACHED',
+  'DEMO_UNAVAILABLE',
+  'CALL_RATE_LIMITED',
+]);
 
 /** The failure's code and server reference, for support. */
 function reference(failed: { code: string; correlationId?: string }): string {

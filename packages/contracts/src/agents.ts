@@ -387,5 +387,15 @@ export const meUsageResponseSchema = z.object({
   call_seconds_allowed: z.number().int().positive().nullable(),
   calls_used: z.number().int().nonnegative(),
   calls_allowed: z.number().int().positive().nullable(),
+  /** The built-in demo line's use today. Left out by servers that have no demo line. */
+  demo: z
+    .object({
+      enabled: z.boolean(),
+      calls_used: z.number().int().nonnegative(),
+      calls_allowed: z.number().int().positive(),
+      /** Next UTC midnight, when the demo counts start again. */
+      resets_at: z.iso.datetime(),
+    })
+    .optional(),
 });
 export type MeUsageResponse = z.infer<typeof meUsageResponseSchema>;

@@ -14,13 +14,21 @@ function manufacturer(): string | undefined {
 }
 
 /** The readiness rows, re-read whenever the app comes back (from system settings, usually). */
-export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Promise<void> } {
+export function useReadiness(): {
+  rows: ReadinessRow[];
+  /** False until the first read has finished: rows before that are guesses, so show none. */
+  read: boolean;
+  /** Reads permissions again (a screen gaining focus). */
+  refresh(): Promise<void>;
+  fix(id: ReadinessId): Promise<void>;
+} {
   const [ring, setRing] = useState(() => ringPlatform.permissions());
   const [microphone, setMicrophone] = useState<MicrophonePermission>('undetermined');
+  const [read, setRead] = useState(false);
   const active = useRef(true);
   const refresh = useCallback(() => {
     // A failed microphone read keeps the previous microphone state; ring permissions are re-read.
-    void microphonePermission
+    return microphonePermission
       .status()
       .then(
         (status): MicrophonePermission | undefined => status,
@@ -30,13 +38,14 @@ export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Pr
         if (!active.current) return;
         setRing(ringPlatform.permissions());
         if (status !== undefined) setMicrophone(status);
+        setRead(true);
       });
   }, []);
   useEffect(() => {
     active.current = true;
-    refresh();
+    void refresh();
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
+      if (state === 'active') void refresh();
     });
     return () => {
       active.current = false;
@@ -96,7 +105,7 @@ export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Pr
       } catch {
         // A platform call that fails leaves the row as it was; the re-read below shows the truth.
       } finally {
-        refresh();
+        void refresh();
       }
     },
     [fixOne, refresh],
@@ -109,5 +118,5 @@ export function useReadiness(): { rows: ReadinessRow[]; fix(id: ReadinessId): Pr
     microphone,
     ...(Platform.OS === 'android' && { manufacturer: manufacturer() }),
   });
-  return { rows, fix };
+  return { rows, read, refresh, fix };
 }

@@ -61,7 +61,7 @@ export function GhostButton({
 
 const styles = StyleSheet.create({
   button: {
-    height: 50,
+    minHeight: 50,
     borderRadius: radius.pill,
     borderWidth: 1,
     paddingHorizontal: 22,

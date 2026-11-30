@@ -233,6 +233,11 @@ JsonFileCollection.onRowsSkipped = (file, count) => {
 };
 // Per-user daily allowance, counted in its own file (needs no credentials key), and the
 // service-wide daily cap that guards cost (SERVICE_DAILY_CALL_SECONDS).
+// The built-in demo line's own per-day count (redesign spec 5.4), shared by calls and usage.
+const demoLimits = new DailyLimits(
+  new JsonFileCollection(join(env.CORD_DATA_DIR, 'demo-usage.json'), dailyUsageRowSchema),
+  { callSeconds: 0, calls: DEMO_CALLS_PER_DAY },
+);
 const dailyLimits = new DailyLimits(
   new JsonFileCollection(join(env.CORD_DATA_DIR, 'daily-usage.json'), dailyUsageRowSchema),
   {
@@ -763,12 +768,7 @@ const app = buildApp({
     allowTestLine: env.CORD_ENV !== 'production',
     dailyLimits,
     // The built-in demo line every account can call (redesign spec 5.4), counted in its own file.
-    demoLine: {
-      limits: new DailyLimits(
-        new JsonFileCollection(join(env.CORD_DATA_DIR, 'demo-usage.json'), dailyUsageRowSchema),
-        { callSeconds: 0, calls: DEMO_CALLS_PER_DAY },
-      ),
-    },
+    demoLine: { enabled: env.DEMO_LINE_ENABLED, limits: demoLimits },
     refusals: new RefusalCounter(
       new JsonFileCollection(join(env.CORD_DATA_DIR, 'call-refusals.json'), refusalRowSchema),
     ),
@@ -855,7 +855,11 @@ const app = buildApp({
     enabled: env.SPEECH_KEYS_ENABLED,
     writeRatePerMinute: env.SPEECH_KEY_WRITE_RATE_PER_MINUTE,
   },
-  usage: { dailyLimits, readRatePerMinute: env.API_READ_RATE_PER_MINUTE },
+  usage: {
+    dailyLimits,
+    demoLine: { enabled: env.DEMO_LINE_ENABLED, limits: demoLimits },
+    readRatePerMinute: env.API_READ_RATE_PER_MINUTE,
+  },
   publicPages: {
     operatorName: env.CORD_OPERATOR_NAME,
     ...(env.CORD_OPERATOR_URL !== undefined && { operatorUrl: env.CORD_OPERATOR_URL }),

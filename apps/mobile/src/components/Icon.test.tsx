@@ -34,6 +34,7 @@ it('has the redesign icons', () => {
     'battery',
     'lock',
     'moon',
+    'help',
   ] as const) {
     expect(iconNames).toContain(name);
   }

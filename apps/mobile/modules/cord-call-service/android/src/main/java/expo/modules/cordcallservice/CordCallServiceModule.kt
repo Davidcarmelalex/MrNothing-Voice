@@ -20,6 +20,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 /** JS bridge for CallForegroundService (ADR-019) and incoming agent calls (Ring.kt). */
 class CordCallServiceModule : Module() {
   @Volatile private var callScreenActive = false
+  @Volatile private var secureScreenOn = false
+  private var secureActivity: Activity? = null
   private var screenActivity: Activity? = null
   private var proximityLock: PowerManager.WakeLock? = null
 
@@ -60,10 +62,12 @@ class CordCallServiceModule : Module() {
 
     OnActivityEntersForeground {
       if (callScreenActive) appContext.currentActivity?.let { applyCallScreen(it) }
+      appContext.currentActivity?.let { applySecureScreen(it, secureScreenOn) }
     }
 
     OnActivityDestroys {
       screenActivity?.let { clearCallScreen(it) }
+      secureActivity = null
     }
 
     Function("setCallScreen") { active: Boolean ->
@@ -71,6 +75,13 @@ class CordCallServiceModule : Module() {
       (if (active) appContext.currentActivity else screenActivity ?: appContext.currentActivity)?.let { activity ->
         if (active) applyCallScreen(activity) else clearCallScreen(activity)
       }
+    }
+
+    /** Blocks screenshots and the recents thumbnail while secret words are on screen. */
+    Function("setSecureScreen") { on: Boolean ->
+      secureScreenOn = on
+      (if (on) appContext.currentActivity else secureActivity ?: appContext.currentActivity)
+        ?.let { applySecureScreen(it, on) }
     }
 
     /** Shows the ongoing call notification and keeps the process alive. Call while the app is visible. */
@@ -238,6 +249,19 @@ class CordCallServiceModule : Module() {
   private fun notificationSettingsIntent(): Intent =
     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
       .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+
+  private fun applySecureScreen(activity: Activity, on: Boolean) {
+    activity.runOnUiThread {
+      if (on) {
+        secureActivity?.let { if (it !== activity) it.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        secureActivity = activity
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      } else {
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (secureActivity === activity) secureActivity = null
+      }
+    }
+  }
 
   private fun applyCallScreen(activity: Activity) {
     activity.runOnUiThread {

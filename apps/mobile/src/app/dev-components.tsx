@@ -1,3 +1,4 @@
+import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -24,7 +25,13 @@ import { usePalette, type, callPalette } from '@/theme/tokens';
 const levels = [0.18, 0.6, 1] as const;
 const tones = ['you', 'agent', 'warning', 'neutral'] as const;
 
-export default function ComponentsGallery() {
+/** The gallery is for development builds: a production build sends anyone who finds it home. */
+export default function DevComponentsRoute() {
+  if (!__DEV__) return <Redirect href="/" />;
+  return <ComponentsGallery />;
+}
+
+function ComponentsGallery() {
   const palette = usePalette();
   const [levelIndex, setLevelIndex] = useState(0);
   const [toggle, setToggle] = useState(false);

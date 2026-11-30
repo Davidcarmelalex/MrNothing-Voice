@@ -29,6 +29,7 @@ export const iconNames = [
   'stop',
   'send',
   'info',
+  'help',
   'pencil',
   'search',
   'trash',
@@ -162,6 +163,12 @@ export function Icon({
         <>
           <Circle cx="12" cy="12" r="9" />
           <Path d="M12 11v5m0-8h.01" />
+        </>
+      )}
+      {name === 'help' && (
+        <>
+          <Circle cx="12" cy="12" r="9" />
+          <Path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7m0 3h.01" />
         </>
       )}
       {name === 'pencil' && <Path d="m15 5 4 4M4 20l4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z" />}

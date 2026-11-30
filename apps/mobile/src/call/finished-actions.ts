@@ -15,13 +15,15 @@ export function finishedActions(input: {
   failed: boolean;
   retryable: boolean;
   demo: boolean;
+  /** The demo line refused the call (used up or switched off): only your own agent is left. */
+  demoRefused?: boolean;
   /** A call that connected and then dropped: "Call lost". */
   lost: boolean;
 }): FinishedAction[] {
   if (input.needsSettings) {
     return [{ kind: 'primary', label: 'Open Settings', does: 'settings' }, done];
   }
-  if (input.demo) {
+  if (input.demo || input.demoRefused === true) {
     return [{ kind: 'primary', label: 'Connect your own agent', does: 'connect' }, done];
   }
   if (input.lost && input.retryable) {

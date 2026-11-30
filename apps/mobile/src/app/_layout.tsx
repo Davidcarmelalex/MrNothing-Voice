@@ -1,28 +1,58 @@
 import { registerGlobals } from '@livekit/react-native';
 import { useFonts } from 'expo-font';
+import * as Linking from 'expo-linking';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
-import { LogBox, View } from 'react-native';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { LogBox, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { useAuth } from '@/auth';
+import { agentCache } from '@/agents/agent-cache';
+import { systemTimers } from '@/call/timers';
 import { checkAccess, useAccess, useAccessIdentity } from '@/access/store';
+import { twringApi } from '@/api';
 import { StartupWait } from '@/components/StartupWait';
 import { REDESIGN } from '@/config/redesign';
 import { mobileEnv } from '@/config/env';
 import { useSlowStart } from '@/hooks/slow-start';
 import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
+import {
+  decideFirstRunRoute,
+  firstRunOpened,
+  firstRunOpening,
+  firstRunUser,
+  openFirstRun,
+  subscribeFirstRunOpening,
+} from '@/onboarding/state';
 import { callBackgroundService } from '@/platform/call-service';
 import { useShortcutRouting } from '@/platform/shortcut-routing';
 import { claimShortcutsOwner, clearShortcutsOnAccountChange } from '@/platform/shortcuts';
-import { ringState, useRingCoordinator } from '@/ring/service';
+import {
+  ringRouteQueued,
+  ringState,
+  setRingNavigatorReady,
+  useRingCoordinator,
+} from '@/ring/service';
 import { watchServerIdentity } from '@/servers/switching';
+import { appSplash } from '@/startup/app-splash';
+import {
+  isDeepLink,
+  OPENING_LINK_CAP_MS,
+  opensFirstRun,
+  rootGate,
+  within,
+} from '@/startup/root-gate';
 import { FONT_ASSETS } from '@/theme/fonts';
+// Demo line store: resets on sign-out and server change, remembers whether the line was on.
+import '@/demo/demo-line-wiring';
 import { callPalette } from '@/theme/tokens';
+
+/** Back from a screen opened with no history (a notification, a shortcut) lands on the tabs. */
+export const unstable_settings = { anchor: '(tabs)' };
 
 // WebRTC globals must exist before any LiveKit code runs.
 registerGlobals();
@@ -41,7 +71,8 @@ if (__DEV__) {
 initSentry(mobileEnv);
 // No call exists at JS startup: clear a call service orphaned by a JS reload (ADR-019).
 void callBackgroundService.stop().catch(() => undefined);
-// Keep the splash up until the stored session is read, so no protected screen flashes (ADR-021).
+// Keep the splash up until the stored session is read and the first screen has laid out, so no
+// protected screen flashes (ADR-021) and two screens never show at once (spec 5.1).
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 // Staging and development builds print app-feel timings (adb logcat, ReactNativeJS); production
 // keeps them in memory only.
@@ -49,9 +80,20 @@ if (!mobileEnv.ok || mobileEnv.env.CORD_ENV !== 'production') {
   setPerfSink((sample) => console.info('[perf]', JSON.stringify(sample)));
 }
 
+const savedAgents = agentCache();
+
 /** Mounted with the navigator, after the startup wait: a shortcut tap can only navigate then. */
 function ShortcutRouting() {
   useShortcutRouting();
+  return null;
+}
+
+/** After the Stack in the tree: ring screens queued at a cold start open once it has mounted. */
+function RingNavigatorReady() {
+  useEffect(() => {
+    setRingNavigatorReady(true);
+    return () => setRingNavigatorReady(false);
+  }, []);
   return null;
 }
 
@@ -71,12 +113,74 @@ function RootLayout() {
   const member = signedIn && sameAccount && access.status === 'member';
   const accessPending =
     signedIn && (!sameAccount || access.status === 'unknown' || access.status === 'checking');
-  const waiting = loading || accessPending || !fontsReady;
-  const slow = useSlowStart(REDESIGN && waiting);
+  // The link the app was opened with: a screen link skips first run on this cold start.
+  const [opened, setOpened] = useState<{ deepLink: boolean } | undefined>(undefined);
   useEffect(() => {
-    // The splash gives way to "Still connecting..." on a slow first open (spec 5.1).
-    if (slow) SplashScreen.hide();
-  }, [slow]);
+    let live = true;
+    // Capped: past it there is no link, so a slow read never holds the app.
+    void within(Linking.getInitialURL(), OPENING_LINK_CAP_MS, null, systemTimers).then((url) => {
+      if (live) setOpened({ deepLink: isDeepLink(url) });
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  // Only the first account into the app on this cold start goes where the link points.
+  const [linkUsed, setLinkUsed] = useState(false);
+  const deepLink = opened?.deepLink === true && !linkUsed;
+
+  // First run is decided here before the member app mounts, on every entry into it, so a new
+  // person opens straight on first run and Agents is never drawn for them.
+  const firstRunFor = member ? firstRunUser(auth) : undefined;
+  const [decidedFor, setDecidedFor] = useState<string | undefined>(undefined);
+  const opening = useSyncExternalStore(subscribeFirstRunOpening, firstRunOpening);
+  useEffect(() => {
+    if (firstRunFor === undefined || decidedFor === firstRunFor || opened === undefined) return;
+    const controller = new AbortController();
+    // A screen link, or a ring or notification waiting to open its screen, opens that screen;
+    // first run waits for the next open.
+    const opensScreen = deepLink || ringRouteQueued();
+    const decided = opensScreen
+      ? Promise.resolve('agents' as const)
+      : decideFirstRunRoute({
+          userId: firstRunFor,
+          loadSaved: () => savedAgents.load(),
+          listAgents: twringApi()?.listAgents.bind(twringApi()),
+          signal: controller.signal,
+        });
+    void decided
+      .catch(() => 'agents' as const)
+      .then((route) => {
+        if (controller.signal.aborted) return;
+        if (deepLink) setLinkUsed(true);
+        // A ring queued while first run was decided still opens, never replaced by first run.
+        if (opensFirstRun(route, ringRouteQueued())) openFirstRun(firstRunFor);
+        setDecidedFor(firstRunFor);
+      });
+    return () => controller.abort();
+  }, [firstRunFor, decidedFor, opened, deepLink]);
+
+  // A cover opened for another account (or none now) lifts at once.
+  useEffect(() => {
+    const open = firstRunOpening();
+    if (open !== undefined && open !== firstRunFor) firstRunOpened();
+  }, [firstRunFor]);
+
+  const gateInput = {
+    loading,
+    accessPending,
+    fontsReady,
+    linkKnown: opened !== undefined,
+    member,
+    firstRunDecided: decidedFor === firstRunFor,
+    deepLink,
+    splashUp: !appSplash.hidden(),
+    redesign: REDESIGN,
+  };
+  const waiting = rootGate({ ...gateInput, slow: false }) !== 'app';
+  // A slow first open shows StartupWait, drawn to match the splash; it hands off when laid out.
+  const slow = useSlowStart(waiting);
+  const gate = rootGate({ ...gateInput, slow });
 
   useEffect(() => {
     void checkAccess(auth);
@@ -102,11 +206,12 @@ function RootLayout() {
   }, [signedIn, accessPending]);
 
   useEffect(() => {
-    if (!loading && !accessPending && fontsReady) {
-      SplashScreen.hide();
-      startupDone();
-    }
-  }, [loading, accessPending, fontsReady]);
+    if (waiting) return;
+    startupDone();
+    // A screen that never lays out must not keep the splash up for good.
+    const fallback = setTimeout(() => appSplash.ready(), 1500);
+    return () => clearTimeout(fallback);
+  }, [waiting]);
 
   // Crash reports carry only a hash of the signed-in user.
   const userId = auth.status === 'signed_in' ? auth.userId : undefined;
@@ -125,12 +230,19 @@ function RootLayout() {
   const full = signedIn && sameAccount && access.status === 'full';
   useRingCoordinator(ringState({ loading, signedIn, member, full }));
 
-  if (waiting) return slow ? <StartupWait /> : null;
+  if (gate === 'startup-wait') return <StartupWait />;
+  if (gate === 'nothing') return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
         <ThemeProvider value={DarkTheme}>
-          <View style={{ flex: 1 }}>
+          <View
+            style={{ flex: 1 }}
+            onLayout={() => {
+              // Opening on first run: the onboarding screen hands off once it has laid out.
+              if (firstRunOpening() === undefined) appSplash.ready();
+            }}
+          >
             <ShortcutRouting />
             <Stack screenOptions={{ headerShown: false }}>
               {/*
@@ -140,9 +252,16 @@ function RootLayout() {
         */}
               <Stack.Protected guard={member}>
                 <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+                {/* Opened straight on first run, it is the first screen: no slide in. */}
+                <Stack.Screen
+                  name="onboarding"
+                  options={{
+                    gestureEnabled: false,
+                    ...(opening !== undefined && { animation: 'none' }),
+                  }}
+                />
                 <Stack.Screen name="connect" />
-                <Stack.Screen name="dev-components" />
+                {__DEV__ && <Stack.Screen name="dev-components" />}
                 <Stack.Screen name="agents/[id]/index" />
                 <Stack.Screen name="agents/[id]/edit" />
                 <Stack.Screen name="agents/[id]/connection" />
@@ -150,6 +269,8 @@ function RootLayout() {
                 <Stack.Screen name="shortcut" />
                 <Stack.Screen name="settings/connected-apps" />
                 <Stack.Screen name="settings/feedback" />
+                <Stack.Screen name="settings/licences" />
+                <Stack.Screen name="settings/ready" />
                 <Stack.Screen name="settings/voice-accounts" />
                 <Stack.Screen name="language" />
                 <Stack.Screen name="agents/[id]/voice" />
@@ -194,6 +315,13 @@ function RootLayout() {
               <Stack.Screen name="pair" />
               <Stack.Screen name="privacy" />
             </Stack>
+            <RingNavigatorReady />
+            {/* Until first run has laid out, the splash picture stays over the app. */}
+            {REDESIGN && opening !== undefined && (
+              <View style={StyleSheet.absoluteFill}>
+                <StartupWait />
+              </View>
+            )}
           </View>
           <StatusBar style="light" />
         </ThemeProvider>

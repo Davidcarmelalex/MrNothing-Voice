@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   setRing: vi.fn(),
   setMicrophone: vi.fn(),
+  setRead: vi.fn(),
   states: [] as unknown[],
   calls: 0,
   cleanups: [] as (() => void)[],
@@ -19,7 +20,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock('react', () => ({
   useState: (initial: unknown) => {
-    const setter = h.calls++ === 0 ? h.setRing : h.setMicrophone;
+    const slot = h.calls++;
+    const setter = slot === 0 ? h.setRing : slot === 1 ? h.setMicrophone : h.setRead;
     return [typeof initial === 'function' ? (initial as () => unknown)() : initial, setter];
   },
   useRef: (value: unknown) => ({ current: value }),
@@ -62,6 +64,7 @@ beforeEach(() => {
   h.cleanups.length = 0;
   h.setRing.mockReset();
   h.setMicrophone.mockReset();
+  h.setRead.mockReset();
   h.status.mockReset().mockResolvedValue('granted');
   h.request.mockReset().mockResolvedValue('granted');
   h.prompt.mockReset().mockResolvedValue('granted');
@@ -78,6 +81,14 @@ it('keeps the previous microphone state when status() rejects, but re-reads ring
   await flush();
   expect(h.setMicrophone).not.toHaveBeenCalled();
   expect(h.setRing).toHaveBeenCalledTimes(1);
+});
+
+it('marks the first read done, even when the microphone could not be read', async () => {
+  h.status.mockRejectedValue(new Error('native'));
+  useReadiness();
+  expect(h.setRead).not.toHaveBeenCalled();
+  await flush();
+  expect(h.setRead).toHaveBeenCalledWith(true);
 });
 
 it('sets both states when status() resolves', async () => {

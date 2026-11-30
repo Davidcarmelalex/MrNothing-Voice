@@ -5,6 +5,7 @@ import {
   agentProtocolSchema,
   agentSchema,
   createAgentRequestSchema,
+  meUsageResponseSchema,
   openAiChatEndpoint,
   updateAgentRequestSchema,
 } from './agents';
@@ -138,4 +139,21 @@ describe('agent keyterms', () => {
     ]);
     expect(updateAgentRequestSchema.parse({ keyterms: [] })).toEqual({ keyterms: [] });
   });
+});
+
+it('accepts a usage response with and without the demo block', () => {
+  const usage = {
+    day: '2026-12-01',
+    resets_at: '2026-12-02T00:00:00.000Z',
+    call_seconds_used: 0,
+    call_seconds_allowed: null,
+    calls_used: 0,
+    calls_allowed: null,
+  };
+  const demo = { enabled: false, calls_used: 1, calls_allowed: 3, resets_at: usage.resets_at };
+  expect(meUsageResponseSchema.parse(usage).demo).toBeUndefined();
+  expect(meUsageResponseSchema.parse({ ...usage, demo }).demo).toEqual(demo);
+  expect(meUsageResponseSchema.safeParse({ ...usage, demo: { enabled: true } }).success).toBe(
+    false,
+  );
 });

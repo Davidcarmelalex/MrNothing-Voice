@@ -25,7 +25,13 @@ import {
 } from '@twring/contracts';
 import { ApiError, type TwringApi } from '../api/client';
 import { keyRefusedCallMessage } from '../settings/voice-accounts';
-import { dailyLimitMessage, serviceBusyMessage } from '../usage/copy';
+import { demoLine } from '../demo/demo-line';
+import {
+  dailyLimitMessage,
+  DEMO_UNAVAILABLE_MESSAGE,
+  demoLimitMessage,
+  serviceBusyMessage,
+} from '../usage/copy';
 
 import { CallApiError, type CallApi } from './api';
 import type { DownlinkWindow } from './downlink';
@@ -128,6 +134,16 @@ const COPY: Record<CallErrorCode, { message: string; retryable: boolean }> = {
     message: 'Twring is very busy today. Try again after midnight UTC.',
     retryable: false,
   },
+  // Replaced with the local reset time where it is known (`demoLimitMessage`).
+  DEMO_LIMIT_REACHED: {
+    message: "You've used today's 3 demo calls. They're back tomorrow.",
+    retryable: false,
+  },
+  DEMO_UNAVAILABLE: { message: DEMO_UNAVAILABLE_MESSAGE, retryable: false },
+  CALL_RATE_LIMITED: {
+    message: 'Too many calls started. Wait a minute, then try again.',
+    retryable: true,
+  },
   LIVEKIT_CONNECT_FAILED: {
     message: "We couldn't connect the call. Check your connection and try again.",
     retryable: true,
@@ -183,7 +199,7 @@ const COPY: Record<CallErrorCode, { message: string; retryable: boolean }> = {
   },
   SPEECH_KEY_REFUSED: {
     message:
-      'Your voice account key was refused, so the call ended. Update it in Settings, Your own voice accounts.',
+      'Your voice service key was refused, so the call ended. Update it in Settings, under Advanced.',
     retryable: false,
   },
   AUDIO_UNAVAILABLE: { message: AUDIO_UNAVAILABLE_MESSAGE, retryable: true },
@@ -283,6 +299,9 @@ function sessionErrorCode(error: unknown): CallErrorCode {
     if (error.code === 'capacity_exceeded') return 'CALL_CAPACITY_EXCEEDED';
     if (error.code === 'daily_limit_reached') return 'DAILY_LIMIT_REACHED';
     if (error.code === 'service_busy') return 'SERVICE_BUSY';
+    if (error.code === 'demo_limit_reached') return 'DEMO_LIMIT_REACHED';
+    if (error.code === 'demo_unavailable') return 'DEMO_UNAVAILABLE';
+    if (error.code === 'rate_limited') return 'CALL_RATE_LIMITED';
     if (error.code === 'call_in_progress') return 'CALL_IN_PROGRESS';
     if (error.code === 'agent_offline') return 'AGENT_OFFLINE';
     if (error.code === 'agent_not_on_computer') return 'AGENT_NOT_ON_COMPUTER';
@@ -416,6 +435,10 @@ export class CallController {
     } catch (error) {
       if (this.current(attempt)) {
         const code = sessionErrorCode(error);
+        // The Agents row must be right on return: the demo line is used up, or switched off.
+        if (code === 'DEMO_UNAVAILABLE') demoLine.markUnavailable();
+        if (code === 'DEMO_LIMIT_REACHED')
+          demoLine.markExhausted(error instanceof CallApiError ? error.resetsAt : undefined);
         this.fail(
           code,
           error instanceof CallApiError ? error.requestId : undefined,
@@ -425,10 +448,12 @@ export class CallController {
               ? dailyLimitMessage(error.resetsAt)
               : code === 'SERVICE_BUSY'
                 ? serviceBusyMessage(error.resetsAt)
-                : code === 'SPEECH_KEY_REFUSED'
-                  ? (error.serverMessage ??
-                    "Couldn't read your saved voice account key. Add it again in Settings.")
-                  : undefined,
+                : code === 'DEMO_LIMIT_REACHED'
+                  ? demoLimitMessage(error.resetsAt, new Date(), undefined, demoLine.callsAllowed)
+                  : code === 'SPEECH_KEY_REFUSED'
+                    ? (error.serverMessage ??
+                      "Couldn't read your saved voice service key. Add it again in Settings, under Advanced.")
+                    : undefined,
         );
       }
       return;
