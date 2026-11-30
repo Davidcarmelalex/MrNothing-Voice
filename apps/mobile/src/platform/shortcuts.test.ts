@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   setItems: vi.fn((_items: unknown[]) => Promise.resolve()),
   hooks: [] as Array<() => Promise<void>>,
-  initial: undefined,
+  initial: undefined as { id: string; title: string; params: { href: string } } | undefined,
   listener: undefined as ((action: unknown) => void) | undefined,
   removed: vi.fn(),
   store: new Map<string, string>(),
