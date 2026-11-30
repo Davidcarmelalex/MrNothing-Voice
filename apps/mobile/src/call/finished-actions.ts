@@ -24,7 +24,9 @@ export function finishedActions(input: {
   if (input.demo) {
     return [{ kind: 'primary', label: 'Connect your own agent', does: 'connect' }, done];
   }
-  if (input.lost) return [{ kind: 'primary', label: 'Call again', does: 'retry' }, done];
+  if (input.lost && input.retryable) {
+    return [{ kind: 'primary', label: 'Call again', does: 'retry' }, done];
+  }
   if (input.failed && input.retryable) {
     return [{ kind: 'primary', label: 'Try again', does: 'retry' }, done];
   }

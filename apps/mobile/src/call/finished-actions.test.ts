@@ -6,8 +6,12 @@ const base = { needsSettings: false, failed: false, retryable: false, demo: fals
 const labels = (input: typeof base) => finishedActions(input).map((a) => `${a.kind}:${a.label}`);
 
 describe('call ended actions', () => {
+  it('a lost call that cannot be retried only offers Done', () => {
+    expect(labels({ ...base, failed: true, lost: true })).toEqual(['ghost:Done']);
+  });
+
   it('a lost call offers Call again', () => {
-    expect(finishedActions({ ...base, failed: true, lost: true })[0]).toEqual({
+    expect(finishedActions({ ...base, failed: true, retryable: true, lost: true })[0]).toEqual({
       kind: 'primary',
       label: 'Call again',
       does: 'retry',

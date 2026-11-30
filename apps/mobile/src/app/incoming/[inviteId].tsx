@@ -174,25 +174,31 @@ export default function IncomingCallScreen() {
   const inviteId = typeof params.inviteId === 'string' ? params.inviteId : '';
   const [openedAt] = useState(() => Date.now());
   const [invite, setInvite] = useState<IncomingInvite>(() => inviteFromParams(params, openedAt));
+  // Unknown until the agent list or the agent itself says; the button waits for it.
+  const [knownAiApp, setAiApp] = useState<boolean | undefined>(undefined);
   const [avatarPhoto, setAvatarPhoto] = useState<{ id: string; version?: number }>();
   useEffect(() => {
-    if (!invite.agentId) return;
+    const api = twringApi();
+    if (!invite.agentId || api === undefined) return;
     const controller = new AbortController();
-    void twringApi()
-      ?.getAgent(invite.agentId, controller.signal)
-      .then(
-        (agent) => setAvatarPhoto({ id: agent.id, version: agent.avatar_version }),
-        () => undefined,
-      );
+    void api.getAgent(invite.agentId, controller.signal).then(
+      (agent) => {
+        setAvatarPhoto({ id: agent.id, version: agent.avatar_version });
+        setAiApp(isAiApp(agent));
+      },
+      () => {
+        if (!controller.signal.aborted) setAiApp((known) => known ?? false);
+      },
+    );
     return () => controller.abort();
   }, [invite.agentId]);
-  const [aiApp, setAiApp] = useState(false);
   useEffect(() => {
     if (!invite.agentId) return;
     let mounted = true;
     void savedAgents.load().then(
       (agents) => {
-        if (mounted) setAiApp(isAiApp(agents?.find((item) => item.id === invite.agentId)));
+        const found = agents?.find((item) => item.id === invite.agentId);
+        if (mounted && found !== undefined) setAiApp((known) => known ?? isAiApp(found));
       },
       () => undefined,
     );
@@ -333,6 +339,9 @@ export default function IncomingCallScreen() {
     return () => subscription.remove();
   }, []);
 
+  // Nothing to look the agent up with (no server, or the ring never said who): treat it as a call.
+  const unresolvable = twringApi() === undefined || (state.phase !== 'loading' && !invite.agentId);
+  const aiApp = knownAiApp ?? (unresolvable ? false : undefined);
   async function answer() {
     if (state.phase !== 'ringing' && state.phase !== 'failed') return;
     const api = twringApi();
@@ -343,11 +352,15 @@ export default function IncomingCallScreen() {
     markRingHandled(inviteId);
     // Ask for the microphone before the server starts the call, so the agent never talks to a
     // call nobody can join. A denial still goes ahead: the call screen explains how to fix it.
-    // An AI app's ring opens its chat instead, where the reply can be a voice note.
-    if (permission === 'denied' || permission === 'undetermined') {
-      await microphonePermission.prompt?.();
+    // An AI app's ring only opens its chat, so it skips the microphone.
+    if (aiApp !== true) {
+      let latest = permission;
+      if (permission === 'denied' || permission === 'undetermined') {
+        latest = (await microphonePermission.prompt?.()) ?? latest;
+      }
+      latest = (await microphonePermission.request()) ?? latest;
+      setPermission(latest);
     }
-    await microphonePermission.request();
     try {
       const answer = await api.answerInvite(inviteId, { deviceId: await answerDeviceId() });
       const chatRoute = chatAnswerRoute(answer);
@@ -446,12 +459,13 @@ export default function IncomingCallScreen() {
           </Text>
         )}
         {state.phase === 'answering' && <Text style={styles.connecting}>Connecting…</Text>}
-        {micOff !== undefined && !aiApp && <NoticeLine text={micOff} tone="warning" />}
+        {micOff !== undefined && aiApp === false && <NoticeLine text={micOff} tone="warning" />}
       </View>
 
       <View style={styles.bottom} accessibilityLiveRegion="polite">
         {state.phase === 'ended' && (
-          <View accessibilityRole="alert" style={styles.notice}>
+          // Announced once by announceForAccessibility; no alert role on top of it.
+          <View style={styles.notice}>
             <Text style={styles.endedTitle}>{endedCopy(state.why).title}</Text>
             <Text style={styles.endedDetail}>{endedCopy(state.why).detail}</Text>
           </View>
@@ -505,10 +519,10 @@ export default function IncomingCallScreen() {
               onPress={() => void decline()}
             />
             <RoundAction
-              label={answerLabel({ aiApp, answering: state.phase === 'answering' })}
-              accessibilityLabel={`${answerLabel({ aiApp, answering: false })}: ${invite.agentName}`}
+              label={answerLabel({ aiApp: aiApp === true, answering: state.phase === 'answering' })}
+              accessibilityLabel={`${answerLabel({ aiApp: aiApp === true, answering: false })}: ${invite.agentName}`}
               glyph="answer"
-              disabled={!actionable || busy}
+              disabled={!actionable || busy || aiApp === undefined}
               connecting={state.phase === 'answering'}
               ringing={ringing}
               onPress={() => void answer()}

@@ -113,7 +113,7 @@ vi.mock('expo-router', () => ({
 vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 vi.mock('@/api', () => ({ twringApi: () => hooks.api }));
 vi.mock('@/call/start', () => ({ startCall: vi.fn() }));
-vi.mock('@/agents/ai-app', () => ({ isAiApp: () => false }));
+vi.mock('@/agents/ai-app', async () => import('../agents/ai-app'));
 vi.mock('@/agents/agent-cache', () => ({
   agentCache: () => ({ load: () => Promise.resolve(undefined) }),
 }));
@@ -280,5 +280,38 @@ describe('incoming ring screen re-checks', () => {
     await flush();
     expect(getInvite.mock.calls.length).toBeGreaterThan(1);
     expect(tryAgain()).toBeDefined();
+  });
+
+  it('waits for the agent kind: disabled until known, then Open chat for an AI app', async () => {
+    const agent = deferred<unknown>();
+    hooks.api = {
+      getInvite: () => Promise.resolve(invite('pending')),
+      getAgent: () => agent.promise,
+    };
+    render();
+    await flush();
+    render();
+    await flush();
+    render();
+    const pending = tree.find((e) => e.props.accessibilityLabel === 'Answer: Ada');
+    expect(pending?.props.disabled).toBe(true);
+
+    agent.resolve({ id: 'agt_one', protocol: 'mcp-app' });
+    await flush();
+    render();
+    const ready = tree.find((e) => e.props.accessibilityLabel === 'Open chat: Ada');
+    expect(ready?.props.disabled).toBe(false);
+  });
+
+  it('shows a ring that ended without a second alert announcement', async () => {
+    hooks.api = {
+      getInvite: () => Promise.resolve(invite('cancelled')),
+      getAgent: () => new Promise(() => undefined),
+    };
+    render();
+    await flush();
+    render();
+    expect(texts()).toContain('Your agent hung up');
+    expect(tree.some((e) => e.props.accessibilityRole === 'alert')).toBe(false);
   });
 });
