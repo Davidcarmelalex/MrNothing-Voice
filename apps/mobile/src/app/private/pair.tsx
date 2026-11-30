@@ -513,8 +513,8 @@ export default function PrivatePairScreen() {
   // The footer holds one primary and one ghost button; every other path is a row in the body.
   const otherPaths =
     others.length > 0
-      ? [{ label: 'Type the code instead', onPress: () => setStep({ kind: 'type' }) }]
-      : [{ label: APPROVE_PATH, onPress: () => void startApprove() }];
+      ? [{ label: 'Type the code instead', onPress: () => !busy && setStep({ kind: 'type' }) }]
+      : [{ label: APPROVE_PATH, onPress: () => !busy && void startApprove() }];
 
   return (
     <Screen
@@ -577,6 +577,7 @@ export default function PrivatePairScreen() {
                 label="Use my recovery key"
                 divider={false}
                 onPress={() =>
+                  !busy &&
                   router.push({
                     pathname: '/private/recovery',
                     params: { mode: 'restore', ...(agentId !== undefined && { agentId }) },

@@ -147,6 +147,7 @@ export async function keyInUse(deps: Pick<RecoveryDeps, 'store' | 'devices'>): P
 
 export type BackupLookup =
   | { kind: 'none' }
+  | { kind: 'hasKey' }
   | { kind: 'removed' }
   | { kind: 'network' }
   | { kind: 'found'; backup: RecoveryBackupResponse };
@@ -158,7 +159,7 @@ export type BackupLookup =
 export async function restoreOffer(
   deps: Pick<RecoveryDeps, 'api' | 'store' | 'devices'>,
 ): Promise<BackupLookup> {
-  if (await keyInUse(deps)) return { kind: 'none' };
+  if (await keyInUse(deps)) return { kind: 'hasKey' };
   let answer: { status: number; body: unknown };
   try {
     answer = await deps.api.get();
@@ -168,7 +169,7 @@ export async function restoreOffer(
   if (answer.status === 404) return { kind: 'none' };
   if (answer.status < 200 || answer.status >= 300) return { kind: 'network' };
   const parsed = recoveryBackupResponseSchema.safeParse(answer.body);
-  if (!parsed.success) return { kind: 'none' };
+  if (!parsed.success) return { kind: 'network' };
   return parsed.data.device_removed ? { kind: 'removed' } : { kind: 'found', backup: parsed.data };
 }
 

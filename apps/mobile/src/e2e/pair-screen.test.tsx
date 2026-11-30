@@ -624,3 +624,16 @@ describe('scan step', () => {
     expect(field.props.maxLength).toBe(19);
   });
 });
+
+describe('rows ignore taps while busy', () => {
+  it('Type the code instead does nothing while a request runs', async () => {
+    mocks.otherPhones.mockResolvedValue([{ id: 'dev_p', name: 'iPhone' }]);
+    mocks.requestApproval.mockReturnValue(new Promise(() => undefined));
+    render();
+    await flush();
+    void labelled(render(), 'Approve from my other phone').props.onPress?.();
+    const row = labelled(render(), 'Type the code instead');
+    void row.props.onPress?.();
+    expect(elements(render()).some((e) => e.props.label === 'Code from your computer')).toBe(false);
+  });
+});

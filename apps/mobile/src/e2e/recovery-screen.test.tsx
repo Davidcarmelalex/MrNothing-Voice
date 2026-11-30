@@ -331,6 +331,16 @@ describe('recovery key screen: restore', () => {
     expect(mocks.replace).toHaveBeenCalledWith('/private/pair');
   });
 
+  it('says this phone is already set up when it has a key, not that no key was saved', async () => {
+    mocks.restoreOffer.mockResolvedValue({ kind: 'hasKey' });
+    render();
+    await flush();
+    const tree = render();
+    expect(text(tree)).toContain('This phone is already set up for private chats.');
+    expect(text(tree)).not.toContain('No recovery key found');
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
   it('offers Try again and Pair this phone after a network error', async () => {
     mocks.restoreOffer.mockResolvedValue({ kind: 'network' });
     render();

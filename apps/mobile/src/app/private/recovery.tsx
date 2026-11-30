@@ -38,6 +38,7 @@ type Step =
   | { kind: 'enter'; backup: RecoveryBackupResponse }
   | { kind: 'removed' }
   | { kind: 'none' }
+  | { kind: 'hasKey' }
   | { kind: 'restored' };
 
 const SAVE_COPY: Record<SaveFailure, string> = {
@@ -104,6 +105,7 @@ export default function PrivateRecoveryScreen() {
         if (offer.kind === 'found') setStep({ kind: 'enter', backup: offer.backup });
         else if (offer.kind === 'removed') setStep({ kind: 'removed' });
         else if (offer.kind === 'network') setError(RECOVERY_COPY.network);
+        else if (offer.kind === 'hasKey') setStep({ kind: 'hasKey' });
         else setStep({ kind: 'none' });
       },
       () => live && setError(RECOVERY_COPY.network),
@@ -386,6 +388,15 @@ export default function PrivateRecoveryScreen() {
           <View style={styles.step}>
             {heading(RECOVERY_COPY.noneTitle)}
             {support(RECOVERY_COPY.none)}
+          </View>
+        </Screen>
+      );
+    case 'hasKey':
+      return (
+        <Screen title="Recovery key" back footer={<PrimaryButton label="Done" onPress={finish} />}>
+          <View style={styles.step}>
+            {heading('Already set up')}
+            {support(RECOVERY_COPY.hasKey)}
           </View>
         </Screen>
       );

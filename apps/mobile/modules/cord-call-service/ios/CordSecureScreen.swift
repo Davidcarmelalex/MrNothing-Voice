@@ -15,6 +15,7 @@ final class CordSecureScreen {
       self.on = value
       if value {
         let center = NotificationCenter.default
+        if UIApplication.shared.applicationState != .active { self.showCover() }
         self.observers = [
           center.addObserver(
             forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
@@ -32,7 +33,11 @@ final class CordSecureScreen {
   }
 
   private func showCover() {
-    guard cover == nil, let window = UIApplication.shared.windows.first(where: { $0.isKeyWindow })
+    guard cover == nil,
+      let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+        .first(where: { $0.activationState == .foregroundActive })
+        ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+      let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first
     else { return }
     let view = UIView(frame: window.bounds)
     view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

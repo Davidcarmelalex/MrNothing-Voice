@@ -5,7 +5,6 @@
  */
 
 export const PRIVATE_CODE_EXAMPLE = '7KQ2-M9XD-4HTP-W3RV';
-export const CONNECTOR_CODE_EXAMPLE = 'ABCD-EFGH';
 
 /** Characters in an example, dashes included: the longest a person can type or paste. */
 export const PRIVATE_CODE_MAX_LENGTH = PRIVATE_CODE_EXAMPLE.length;
@@ -13,9 +12,4 @@ export const PRIVATE_CODE_MAX_LENGTH = PRIVATE_CODE_EXAMPLE.length;
 /** "Type the 16 characters your computer shows under the square code." style hint. */
 export function codeHint(example: string): string {
   return `For example ${example}`;
-}
-
-/** How many letters and numbers an example holds, without its dashes. */
-export function codeCharacters(example: string): number {
-  return example.replace(/-/g, '').length;
 }
