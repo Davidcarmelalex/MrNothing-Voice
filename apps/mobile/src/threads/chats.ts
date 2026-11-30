@@ -65,6 +65,8 @@ const OFF_RETRY_MIN_MS = 20_000;
 const OFF_RETRY_MAX_MS = 5 * 60_000;
 /** How long the server's echo of this phone's own Clear chat is recognised as that echo. */
 const OWN_CLEAR_ECHO_MS = 60_000;
+/** A search hit opens by loading at most this many older pages of 100 before giving up. */
+const SEARCH_JUMP_PAGES = 10;
 
 /** Every message of `before` is still in `after`: nothing was cleared or deleted between them. */
 function keepsAll(before: readonly ThreadMessage[], after: readonly ThreadMessage[]): boolean {
@@ -732,6 +734,36 @@ export class ChatController {
     this.put(agentId, { ...upsert(this.getChat(agentId), page.messages), hasOlder: page.hasMore });
   }
 
+  /**
+   * Loads older pages (100 each, at most `maxPages`) until the message is in the chat or its
+   * place is passed. True when the message is loaded; false when it is too far back or gone.
+   */
+  async loadUntil(
+    agentId: string,
+    target: { id: string; seq: number },
+    maxPages = SEARCH_JUMP_PAGES,
+  ): Promise<boolean> {
+    const epoch = this.epoch;
+    for (let page = 0; page <= maxPages; page++) {
+      const state = this.getChat(agentId);
+      if (state.messages.some((message) => message.id === target.id)) return true;
+      const oldest = state.messages[0]?.seq;
+      if (page === maxPages || !state.hasOlder || oldest === undefined || oldest <= target.seq)
+        return false;
+      try {
+        const older = await this.api.listMessages(agentId, { beforeSeq: oldest, limit: 100 });
+        if (epoch !== this.epoch) return false;
+        this.put(agentId, {
+          ...upsert(this.getChat(agentId), older.messages),
+          hasOlder: older.hasMore,
+        });
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
   send(agentId: string, text: string, replyTo?: string): string {
     return this.outbox.send(agentId, text, replyTo);
   }
@@ -1124,6 +1156,8 @@ export function useChat(agentId: string) {
     decideSealedApproval: (messageId: string, approvalId: string, decision: 'approve' | 'deny') =>
       active?.decideSealedApproval(agentId, messageId, approvalId, decision),
     loadOlder: () => active?.loadOlder(agentId),
+    loadUntil: (target: { id: string; seq: number }) =>
+      active?.loadUntil(agentId, target) ?? Promise.resolve(false),
     /** Private chats: the opened messages (memory only) and whether to pair again. */
     private: active?.isPrivate(agentId) ?? false,
     readableMessages: active?.hasReadableMessages(agentId) ?? false,

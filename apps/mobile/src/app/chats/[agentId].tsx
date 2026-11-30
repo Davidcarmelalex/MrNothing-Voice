@@ -7,6 +7,7 @@ import {
   AccessibilityInfo,
   Alert,
   AppState,
+  BackHandler,
   FlatList,
   Share,
   Pressable,
@@ -19,6 +20,18 @@ import {
 import { KeyboardAvoidingView, KeyboardGestureArea } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { agentStatusFor, callRefusal } from '@/agents/labels';
+import { HelpButton } from '@/components/HelpButton';
+import { useTopInset } from '@/hooks/useTopInset';
+import { arrivalNumber, arrivalOrder, pickNotice } from '@/threads/notices';
+import {
+  agentOffline,
+  hardwareBack,
+  HIGHLIGHT_MS,
+  jumpTarget,
+  leaveChat,
+  offlineHeader,
+  TOO_FAR_BACK,
+} from '@/threads/chat-nav';
 import { PHONE_OFFLINE_LABEL, usePhoneOnline } from '@/net/usePhoneOnline';
 import { loadNotice, useReloadWhenOnline } from '@/net/load-notices';
 import { aiAppEmptyChat, canCall, isAiApp, showComputerCallHint } from '@/agents/ai-app';
@@ -123,7 +136,20 @@ const timeOf = (date: string) =>
   new Date(date).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false });
 
 export default function ChatScreen() {
-  const { agentId, listen } = useLocalSearchParams<{ agentId: string; listen?: string }>();
+  const { agentId, listen, messageId, seq } = useLocalSearchParams<{
+    agentId: string;
+    listen?: string;
+    messageId?: string;
+    seq?: string;
+  }>();
+  const topInset = useTopInset();
+  // With nothing behind this chat, hardware Back lands on Agents.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', hardwareBack);
+      return () => subscription.remove();
+    }, []),
+  );
   const id = typeof agentId === 'string' ? agentId : '';
   useFocusEffect(
     useCallback(() => {
@@ -185,6 +211,8 @@ export default function ChatScreen() {
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const [removed, setRemoved] = useState(false);
+  /** A search hit that is too far back to load: a quiet note, the chat stays at the latest. */
+  const [tooFar, setTooFar] = useState(false);
   /** A recorded voice note waiting for "Send anyway" in a private chat. */
   const [heldVoice, setHeldVoice] = useState<{ uri: string; durationMs: number }>();
   const heldUri = useRef<string>(undefined);
@@ -273,6 +301,19 @@ export default function ChatScreen() {
   const loadSources = [agent, messagePage];
   const failedLoad = loadNotice(loadSources, phoneOnline);
   useReloadWhenOnline(phoneOnline, loadSources);
+  // One notice at a time above the message box: the newest to arrive.
+  const noticeKeys = [
+    removed && 'removed',
+    tooFar && 'tooFar',
+    !removed && chat.privateNotice !== undefined && 'private',
+    !removed && failedLoad !== undefined && 'load',
+  ].filter((key): key is string => typeof key === 'string');
+  const [arrived, setArrived] = useState<string[]>([]);
+  const arrivals = arrivalOrder(arrived, noticeKeys);
+  if (arrivals.join('|') !== arrived.join('|')) setArrived(arrivals);
+  const notice = pickNotice(
+    noticeKeys.map((key) => ({ key, since: arrivalNumber(arrivals, key) })),
+  );
   const lastUser = latestOwn(messages);
   const working = !!chat.state.progress || lastUser?.working === true;
   const start = () => {
@@ -330,18 +371,57 @@ export default function ChatScreen() {
     return ordered.reverse();
   }, [messages, chat.pending, streaming, now, unreadSeq]);
   const list = useRef<FlatList<Row>>(null);
-  // Open at the first unread message, once, when there is one.
+  // A search hit: load older pages until it is in the chat, scroll to it, tint it for 2 s.
+  const target = useMemo(() => jumpTarget(messageId, seq), [messageId, seq]);
+  const [highlightId, setHighlightId] = useState<string>();
+  const loadUntil = chat.loadUntil;
+  const jumpStarted = useRef(false);
+  const jumpReady = !!target && chat.state.messages.length > 0;
+  useEffect(() => {
+    if (!target || !jumpReady || jumpStarted.current) return;
+    jumpStarted.current = true;
+    void loadUntil(target).then((found) => {
+      if (!found) setTooFar(true);
+      else setHighlightId(target.id);
+    });
+  }, [target, jumpReady, loadUntil]);
+  useEffect(() => {
+    if (!tooFar) return undefined;
+    const timer = setTimeout(() => setTooFar(false), 6000);
+    return () => clearTimeout(timer);
+  }, [tooFar]);
+  const highlightIndex = highlightId
+    ? rows.findIndex((row) => row.kind === 'message' && row.message.id === highlightId)
+    : -1;
+  const scrolledTo = useRef<string>(undefined);
+  const retriedScroll = useRef(false);
+  useEffect(() => {
+    if (highlightId === undefined || highlightIndex < 0 || scrolledTo.current === highlightId)
+      return undefined;
+    // Marked done only when it runs: rows shifting before then reschedule it with the new index.
+    const timer = setTimeout(() => {
+      scrolledTo.current = highlightId;
+      list.current?.scrollToIndex({ index: highlightIndex, viewPosition: 0.5, animated: false });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [highlightId, highlightIndex]);
+  useEffect(() => {
+    if (highlightId === undefined) return undefined;
+    const timer = setTimeout(() => setHighlightId(undefined), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [highlightId]);
+  // Open at the first unread message, once, when there is one (not when a search hit leads).
   const jumped = useRef(false);
   const unreadIndex = rows.findIndex((row) => row.kind === 'unread');
   useEffect(() => {
-    if (jumped.current || unreadIndex < 0) return;
+    if (jumped.current || unreadIndex < 0 || target) return;
     // Marked done only when it runs: rows shifting before then reschedule it with the new index.
     const timer = setTimeout(() => {
       jumped.current = true;
       list.current?.scrollToIndex({ index: unreadIndex, viewPosition: 1, animated: false });
     }, 0);
     return () => clearTimeout(timer);
-  }, [unreadIndex]);
+  }, [unreadIndex, target]);
   // The "New reply" pill: scroll position and replies feed one pure state (threads/scroll-state).
   const [pill, setPill] = useState<PillState>(initialPill);
   const scroll = useRef({ distanceFromBottom: 0, viewportHeight: 0 });
@@ -548,6 +628,7 @@ export default function ChatScreen() {
           time={timeOf(message.created_at)}
           onCallBack={aiApp ? undefined : start}
           callBackDisabled={offline}
+          highlighted={message.id === highlightId}
         />
       );
       if (message.kind !== 'call' || message.transcript === undefined) return card;
@@ -664,6 +745,7 @@ export default function ChatScreen() {
       <View>
         <Bubble
           {...actionProps(target, message.id)}
+          highlighted={message.id === highlightId}
           quote={quote && { from: quote.from === 'owner' ? 'You' : name, text: quote.text }}
           text={message.text}
           voiceDuration={message.kind === 'user_text' ? message.voice?.duration_s : undefined}
@@ -703,9 +785,12 @@ export default function ChatScreen() {
     );
   };
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: palette.background }]}>
+    <SafeAreaView
+      edges={['bottom', 'left', 'right']}
+      style={[styles.screen, { backgroundColor: palette.background, paddingTop: topInset }]}
+    >
       <View style={styles.top}>
-        <IconButton icon="back" accessibilityLabel="Back" onPress={() => router.back()} />
+        <IconButton icon="back" accessibilityLabel="Back" onPress={leaveChat} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${name} info`}
@@ -724,7 +809,7 @@ export default function ChatScreen() {
               {name}
             </Text>
             <Text
-              numberOfLines={1}
+              numberOfLines={2}
               ellipsizeMode="tail"
               style={[styles.subtitle, { color: palette.textSecondary }]}
             >
@@ -733,8 +818,8 @@ export default function ChatScreen() {
                 ? 'AI app'
                 : !phoneOnline
                   ? PHONE_OFFLINE_LABEL
-                  : agent.data?.connector_online === false
-                    ? 'Offline · check your computer is on'
+                  : agent.data && agentOffline(agent.data)
+                    ? offlineHeader(agent.data)
                     : agent.data
                       ? agentStatusFor(agent.data).label
                       : ''}
@@ -744,14 +829,20 @@ export default function ChatScreen() {
         {liveCall.active ? (
           <OnCallChip startedAt={liveCall.connectedAt} />
         ) : (
-          canCall(agent.data) && (
+          canCall(agent.data) &&
+          (agent.data && phoneOnline && agentOffline(agent.data) ? (
+            <HelpButton
+              name={name}
+              onPress={() => router.push({ pathname: '/agents/[id]', params: { id } })}
+            />
+          ) : (
             <CallButton
               name={name}
               variant="fill"
               disabled={offline || !phoneOnline}
               onPress={start}
             />
-          )
+          ))
         )}
       </View>
       {privateLabel && <PrivateBanner label={privateLabel.text} />}
@@ -800,11 +891,24 @@ export default function ChatScreen() {
                 }}
                 onScroll={onScroll}
                 scrollEventThrottle={100}
+                extraData={highlightId}
                 onScrollToIndexFailed={(info) => {
                   list.current?.scrollToOffset({
                     offset: info.averageItemLength * info.index,
                     animated: false,
                   });
+                  // Once more after the rows near it have been laid out.
+                  if (retriedScroll.current) return;
+                  retriedScroll.current = true;
+                  setTimeout(
+                    () =>
+                      list.current?.scrollToIndex({
+                        index: info.index,
+                        viewPosition: info.index === unreadIndex ? 1 : 0.5,
+                        animated: false,
+                      }),
+                    100,
+                  );
                 }}
                 keyboardDismissMode="interactive"
                 showsVerticalScrollIndicator={false}
@@ -821,28 +925,23 @@ export default function ChatScreen() {
             </KeyboardGestureArea>
           )}
           {pill.show && rows.length > 0 && <NewReplyPill count={pill.count} onPress={toBottom} />}
-          {(removed || failedLoad !== undefined || chat.privateNotice !== undefined) && (
-            // Opaque, so a notice laid over the messages stays readable.
-            <View
-              pointerEvents="box-none"
-              style={[styles.notices, { backgroundColor: palette.background }]}
-            >
-              {removed && <Notice text="This agent was removed." />}
-              {chat.privateNotice !== undefined && !removed && (
-                <ErrorNotice
-                  error={{ message: chat.privateNotice, retryable: true }}
-                  actionLabel={noticeAction(chat.privateNotice)}
-                  onRetry={() =>
-                    router.push({ pathname: '/private/pair', params: { agentId: id } })
-                  }
-                />
-              )}
-              {failedLoad !== undefined && !removed && (
-                <ErrorNotice error={failedLoad.error} onRetry={failedLoad.retry} />
-              )}
-            </View>
-          )}
         </View>
+        {notice !== undefined && (
+          <View style={styles.notice}>
+            {notice.key === 'removed' && <Notice text="This agent was removed." />}
+            {notice.key === 'tooFar' && <Notice text={TOO_FAR_BACK} />}
+            {notice.key === 'private' && chat.privateNotice !== undefined && (
+              <ErrorNotice
+                error={{ message: chat.privateNotice, retryable: true }}
+                actionLabel={noticeAction(chat.privateNotice)}
+                onRetry={() => router.push({ pathname: '/private/pair', params: { agentId: id } })}
+              />
+            )}
+            {notice.key === 'load' && failedLoad !== undefined && (
+              <ErrorNotice error={failedLoad.error} onRetry={failedLoad.retry} />
+            )}
+          </View>
+        )}
         {!removed && (
           <View>
             {heldVoice && (
@@ -948,15 +1047,7 @@ const styles = StyleSheet.create({
   name: { fontFamily: font.title, fontSize: type.headline.fontSize },
   subtitle: { fontFamily: font.caption, fontSize: type.caption.fontSize },
   body: { flex: 1 },
-  notices: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 18,
-    paddingBottom: 8,
-    gap: 8,
-  },
+  notice: { paddingHorizontal: 18, paddingVertical: 8 },
   list: { paddingHorizontal: 18, paddingVertical: 12 },
   status: {
     alignSelf: 'flex-end',
