@@ -175,7 +175,11 @@ export function RingSettings({
     });
   }, []);
   // Settings change on other phones and the web: read them on every visit and return to the app.
-  useFocusRefresh(fetchSettings);
+  // Permissions and settings are both read on every visit and return to the app.
+  useFocusRefresh(() => {
+    void readiness.refresh();
+    return fetchSettings();
+  });
   useEffect(() => {
     runRef.current = async (next) => {
       const api = twringApi();
@@ -217,6 +221,12 @@ export function RingSettings({
     queueRef.current?.enqueue(next, field);
   }
 
+  function openPicker(field: PickerField) {
+    // A refused pick's message belongs to that pick, not to the next one.
+    setInvalid(undefined);
+    setPicking(field);
+  }
+
   function pickTime(field: PickerField, value: string) {
     setPicking(undefined);
     if (form === undefined) return;
@@ -239,7 +249,7 @@ export function RingSettings({
       {ringPlatform.supported && (
         <SettingsRow
           label="Ready to ring"
-          value={readyToRingValue(readiness.rows)}
+          value={readiness.read ? readyToRingValue(readiness.rows) : undefined}
           accessibilityHint="Opens what to allow so your agents can ring this phone"
           onPress={() => router.push('/settings/ready')}
         />
@@ -297,7 +307,7 @@ export function RingSettings({
                 mono
                 accessibilityLabel={`Quiet hours start, ${form.start}`}
                 accessibilityHint="Opens a time picker"
-                onPress={() => setPicking('start')}
+                onPress={() => openPicker('start')}
               />
               <SettingsRow
                 label="Ends"
@@ -305,7 +315,7 @@ export function RingSettings({
                 mono
                 accessibilityLabel={`Quiet hours end, ${form.end}`}
                 accessibilityHint="Opens a time picker"
-                onPress={() => setPicking('end')}
+                onPress={() => openPicker('end')}
               />
               <TimePickerSheet
                 visible={picking !== undefined}

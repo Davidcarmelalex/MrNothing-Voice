@@ -19,7 +19,7 @@ export function CallsSection({
   selfhosted: boolean;
   usage: Usage;
   chatsAvailable: boolean;
-  onRetryUsage: () => void;
+  onRetryUsage: () => void | Promise<void>;
 }) {
   const row = selfhosted || !signedIn ? undefined : usageRow(usage, onRetryUsage);
   if (signedIn) return <RingSettings footer={row} chatsAvailable={chatsAvailable} />;

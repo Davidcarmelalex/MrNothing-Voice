@@ -17,6 +17,7 @@ import { useResource } from '@/hooks/useResource';
 import { playCallFeedback } from '@/platform/haptics';
 import {
   KEY_HELP_URL,
+  keyHelpFailedCopy,
   LISTENING_PROVIDERS,
   SPEECH_PROVIDERS,
   addedLine,
@@ -74,7 +75,7 @@ export default function VoiceAccountsScreen() {
   const [removing, setRemoving] = useState<SpeechProvider>();
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<ErrorCopy>();
-  const [linkError, setLinkError] = useState<ErrorCopy>();
+  const [linkError, setLinkError] = useState<{ provider: SpeechProvider; message: string }>();
   // Shown at once on tap; cleared when the server answers (kept on success, rolled back on failure).
   const [pendingListening, setPendingListening] = useState<ListeningProvider>();
   const [listeningError, setListeningError] = useState<ErrorCopy>();
@@ -166,8 +167,8 @@ export default function VoiceAccountsScreen() {
 
   function openKeyHelp(provider: SpeechProvider) {
     setLinkError(undefined);
-    Linking.openURL(KEY_HELP_URL[provider]).catch((reason: unknown) =>
-      setLinkError(apiErrorCopy(reason)),
+    Linking.openURL(KEY_HELP_URL[provider]).catch(() =>
+      setLinkError({ provider, message: keyHelpFailedCopy(provider) }),
     );
   }
 
@@ -175,13 +176,12 @@ export default function VoiceAccountsScreen() {
     <Screen title="Use your own voice service" back>
       <Text style={[type.body, { color: palette.textSecondary }]}>
         Use your own Deepgram, Cartesia or xAI account for listening and voice. Without a key,
-        Twring's own voice account is used.
+        Twring's own voice service is used.
       </Text>
       {keys.loading && (
         <ActivityIndicator accessibilityLabel="Loading" color={palette.textSecondary} />
       )}
       {keys.error !== undefined && <ErrorNotice error={keys.error} onRetry={() => keys.reload()} />}
-      {linkError !== undefined && <ErrorNotice error={linkError} />}
       {keys.data !== undefined &&
         SPEECH_PROVIDERS.map((provider) => {
           const added =
@@ -242,9 +242,15 @@ export default function VoiceAccountsScreen() {
               <TextButton
                 label="Where do I get a key?"
                 accessibilityLabel={`Where do I get a ${providerLabel(provider)} key?`}
-                accessibilityHint="Opens the provider's website"
+                accessibilityRole="link"
+                accessibilityHint={`Opens ${providerLabel(provider)}'s website in your browser`}
                 onPress={() => openKeyHelp(provider)}
               />
+              {linkError?.provider === provider && (
+                <Text style={[type.caption, { color: palette.textSecondary }]}>
+                  {linkError.message}
+                </Text>
+              )}
             </View>
           );
         })}

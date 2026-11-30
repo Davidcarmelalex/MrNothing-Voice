@@ -8,7 +8,7 @@ import type { Usage } from '../use-settings-data';
 const USAGE_LABEL = "Today's calling";
 
 /** Today's calling: always in its place, as a skeleton, the numbers, or an honest "unavailable". */
-export function usageRow(usage: Usage, retry: () => void) {
+export function usageRow(usage: Usage, retry: () => void | Promise<void>) {
   if (usage.state === 'loading') return <Skeleton height={52} />;
   if (usage.state === 'unavailable')
     return <UnavailableRow label={USAGE_LABEL} divider={false} onRetry={retry} />;

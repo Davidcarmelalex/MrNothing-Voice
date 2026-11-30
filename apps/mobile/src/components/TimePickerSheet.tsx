@@ -34,14 +34,21 @@ function Stepper({
   const palette = usePalette();
   return (
     <View style={styles.stepper}>
-      <TextButton label="Up" accessibilityLabel={`Later ${unit}`} onPress={() => onStep(1)} />
+      <Text style={[type.caption, { color: palette.textSecondary }]}>
+        {unit === 'hour' ? 'Hour' : 'Minute'}
+      </Text>
+      <TextButton label="Later" accessibilityLabel={`Later ${unit}`} onPress={() => onStep(1)} />
       <Text
         accessibilityLabel={`${unit}, ${value}`}
         style={[type.title, styles.digits, { color: palette.textPrimary }]}
       >
         {value}
       </Text>
-      <TextButton label="Down" accessibilityLabel={`Earlier ${unit}`} onPress={() => onStep(-1)} />
+      <TextButton
+        label="Earlier"
+        accessibilityLabel={`Earlier ${unit}`}
+        onPress={() => onStep(-1)}
+      />
     </View>
   );
 }

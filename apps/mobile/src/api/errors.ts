@@ -255,7 +255,7 @@ export function apiErrorCopy(
         message:
           serverMessage ??
           (providerName === undefined
-            ? 'Your voice account key was refused. Update it in Settings.'
+            ? 'Your voice service key was refused. Update it in Settings, under Advanced.'
             : `${providerName} refused this key. Check it in your ${providerName} account.`),
         retryable: false,
       });
@@ -263,14 +263,14 @@ export function apiErrorCopy(
       return withDetail({
         message:
           serverMessage ??
-          `Couldn't reach ${providerName ?? 'the voice account'} to check the key. Try again.`,
+          `Couldn't reach ${providerName ?? 'the voice service'} to check the key. Try again.`,
         retryable: true,
       });
     case 'speech_key_unreadable':
       return withDetail({
         message:
           serverMessage ??
-          `Couldn't read your saved ${providerName ?? 'voice account'} key. Add it again in Settings.`,
+          `Couldn't read your saved ${providerName ?? 'voice service'} key. Add it again in Settings, under Advanced.`,
         retryable: false,
       });
     case 'device_removed':

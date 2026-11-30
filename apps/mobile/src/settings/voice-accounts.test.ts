@@ -30,7 +30,7 @@ describe('voice accounts helpers', () => {
 
   it('says what removing does and why a call ended', () => {
     expect(removeConfirmMessage('deepgram')).toBe(
-      "Remove your Deepgram key? Twring's own voice account is used again.",
+      "Remove your Deepgram key? Twring's own voice service is used again.",
     );
     expect(keyRefusedCallMessage('cartesia')).toBe(
       'Your Cartesia key was refused, so the call ended. Update it in Settings, under Advanced.',
@@ -61,7 +61,7 @@ describe('KEY_HELP_URL', () => {
     expect(KEY_HELP_URL).toEqual({
       deepgram: 'https://console.deepgram.com/',
       cartesia: 'https://play.cartesia.ai/keys',
-      xai: 'https://console.x.ai/',
+      xai: 'https://console.x.ai/team/default/api-keys',
     });
   });
 });

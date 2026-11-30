@@ -21,7 +21,7 @@ export function LanguageSection({ group }: { group: SettingsGroupSpec }) {
         <UnavailableRow
           label={LANGUAGE_LABEL}
           divider={false}
-          onRetry={() => void languageStore.load(true)}
+          onRetry={() => languageStore.load(true)}
         />
       </SettingsGroup>
     );

@@ -8,7 +8,12 @@ const mocks = vi.hoisted(() => ({
   supported: true,
   push: vi.fn(),
   start: vi.fn(),
+  api: {
+    ringSettings: vi.fn(),
+    updateRingSettings: vi.fn(),
+  },
   rows: [] as unknown[],
+  read: true,
   testState: ((): unknown => ({ kind: 'idle' }))(),
 }));
 
@@ -16,7 +21,8 @@ vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactModule>();
   return {
     ...actual,
-    useEffect: () => undefined,
+    // Effects run right after the render that scheduled them.
+    useEffect: (effect: () => void) => effect(),
     useRef: (initial: unknown) => {
       const slot = mocks.cursor++;
       if (!(slot in mocks.state)) mocks.state[slot] = { current: initial };
@@ -25,7 +31,15 @@ vi.mock('react', async (importOriginal) => {
     useState: (initial: unknown) => {
       const slot = mocks.cursor++;
       if (!(slot in mocks.state)) mocks.state[slot] = initial;
-      return [mocks.state[slot], () => undefined];
+      return [
+        mocks.state[slot],
+        (next: unknown) => {
+          mocks.state[slot] =
+            typeof next === 'function'
+              ? (next as (v: unknown) => unknown)(mocks.state[slot])
+              : next;
+        },
+      ];
     },
   };
 });
@@ -38,7 +52,7 @@ vi.mock('react-native', () => ({
 vi.mock('expo-router', () => ({ router: { push: mocks.push } }));
 vi.mock('@/api', () => ({
   apiErrorCopy: () => ({ message: '', retryable: false }),
-  twringApi: () => undefined,
+  twringApi: () => mocks.api,
 }));
 vi.mock('@/components/Choice', () => ({ Choice: 'Choice' }));
 vi.mock('@/components/ErrorNotice', () => ({ ErrorNotice: 'ErrorNotice' }));
@@ -62,7 +76,12 @@ vi.mock('@/platform/ring', () => ({
 vi.mock('@/ring/readiness', () => import('../ring/readiness'));
 vi.mock('@/ring/test-ring', () => import('../ring/test-ring'));
 vi.mock('@/ring/use-readiness', () => ({
-  useReadiness: () => ({ rows: mocks.rows, fix: vi.fn() }),
+  useReadiness: () => ({
+    rows: mocks.rows,
+    read: mocks.read,
+    refresh: vi.fn(),
+    fix: vi.fn(),
+  }),
 }));
 vi.mock('@/ring/use-test-ring', () => ({
   useTestRing: () => ({ state: mocks.testState, start: mocks.start }),
@@ -74,6 +93,7 @@ vi.mock('@/theme/tokens', () => ({
   usePalette: () => ({}),
 }));
 
+import { formFromSettings } from '../ring/settings';
 import { RingSettings } from './RingSettings';
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -102,7 +122,11 @@ beforeEach(() => {
   mocks.supported = true;
   mocks.push.mockReset();
   mocks.start.mockReset();
+  mocks.read = true;
   mocks.rows = [needed(true), needed(true)];
+  mocks.api.ringSettings.mockReset();
+  mocks.api.ringSettings.mockReturnValue(new Promise(() => undefined));
+  mocks.api.updateRingSettings.mockReset();
   mocks.testState = { kind: 'idle' };
 });
 
@@ -152,5 +176,85 @@ describe('Calls rows', () => {
     const footer = createElement('Footer');
     const children = (render({ footer })!.props.children as ReactNode[]).filter(Boolean);
     expect(children[children.length - 1]).toBe(footer);
+  });
+});
+
+describe('Ready to ring value', () => {
+  it('shows no value until the permissions were read', () => {
+    mocks.read = false;
+    mocks.rows = [needed(false)];
+    expect(row('Ready to ring')!.props.value).toBeUndefined();
+  });
+});
+
+// Hook slots in RingSettings, in order: load, form, saveError, resultSheet, invalid, picking, pending.
+const LOADED = {
+  dnd: false,
+  quiet_hours: { enabled: true, start: '22:00', end: '07:00', tz: 'UTC' },
+};
+function seed(extra: Record<number, unknown> = {}) {
+  mocks.state[0] = { state: 'loaded', settings: LOADED };
+  mocks.state[1] = formFromSettings(LOADED);
+  Object.assign(mocks.state, extra);
+  // The save run reads the settings the form was filled from.
+  mocks.state[9] = { current: LOADED };
+}
+const switchFor = (label: string) =>
+  elements(render()).find(
+    (element) => element.props.label === label && 'onChange' in element.props,
+  )!;
+const picker = () => elements(render()).find((element) => element.type === 'TimePickerSheet')!;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('Quiet hours picker', () => {
+  it('refuses an end equal to the start: nothing is saved and the row says why', async () => {
+    seed({ 5: 'end' });
+    render();
+    (picker().props.onPick as (value: string) => void)('22:00');
+    await settle();
+    expect(mocks.api.updateRingSettings).not.toHaveBeenCalled();
+    expect(JSON.stringify(render())).toContain('Quiet hours need different start and end times.');
+  });
+
+  it('saves an overnight range, 22:00 to 07:00', async () => {
+    seed({ 5: 'start' });
+    mocks.api.updateRingSettings.mockResolvedValue(LOADED);
+    render();
+    (picker().props.onPick as (value: string) => void)('23:00');
+    await settle();
+    expect(mocks.api.updateRingSettings).toHaveBeenCalledTimes(1);
+    expect(mocks.api.updateRingSettings.mock.calls[0][0]).toMatchObject({
+      quiet_hours: { start: '23:00', end: '07:00' },
+    });
+  });
+
+  it('forgets a refused pick when the picker opens again', () => {
+    seed({ 5: 'end' });
+    render();
+    (picker().props.onPick as (value: string) => void)('22:00');
+    expect(JSON.stringify(render())).toContain('different start and end');
+    (row('Starts')!.props.onPress as () => void)();
+    expect(JSON.stringify(render())).not.toContain('different start and end');
+  });
+});
+
+describe('failed saves and retries', () => {
+  it('a failed Do not disturb save puts the switch back', async () => {
+    seed();
+    mocks.api.updateRingSettings.mockRejectedValue(new Error('offline'));
+    render();
+    (switchFor('Do not disturb').props.onChange as (value: boolean) => void)(true);
+    expect(switchFor('Do not disturb').props.value).toBe(true);
+    await settle();
+    expect(switchFor('Do not disturb').props.value).toBe(false);
+  });
+
+  it('Try again on the Call settings row asks the server again', () => {
+    mocks.state[0] = { state: 'failed', error: { message: 'x', retryable: true } };
+    const retry = elements(render()).find((element) => element.type === 'UnavailableRow')!;
+    expect(retry.props.label).toBe('Call settings');
+    mocks.api.ringSettings.mockClear();
+    (retry.props.onRetry as () => void)();
+    expect(mocks.api.ringSettings).toHaveBeenCalledTimes(1);
   });
 });

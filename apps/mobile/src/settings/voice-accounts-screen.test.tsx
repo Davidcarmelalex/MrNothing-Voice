@@ -329,7 +329,7 @@ describe('use your own voice service', () => {
     expect(mocks.openURL.mock.calls.map(([url]) => url)).toEqual([
       'https://console.deepgram.com/',
       'https://play.cartesia.ai/keys',
-      'https://console.x.ai/',
+      'https://console.x.ai/team/default/api-keys',
     ]);
   });
 
@@ -360,5 +360,25 @@ describe('use your own voice service', () => {
     const sheet = byType(render(), 'ConfirmSheet')[0];
     expect(sheet.visible).toBe(true);
     expect(sheet.error).toBeDefined();
+  });
+
+  it('announces the key links as links, naming the service', () => {
+    const link = byType(render(), 'TextButton').find(
+      (props) => props.label === 'Where do I get a key?',
+    )!;
+    expect(link.accessibilityRole).toBe('link');
+    expect(link.accessibilityHint).toBe("Opens Deepgram's website in your browser");
+  });
+
+  it('says where to go by hand when the website will not open', async () => {
+    mocks.openURL.mockRejectedValue(new Error('no browser'));
+    const links = byType(render(), 'TextButton').filter(
+      (props) => props.label === 'Where do I get a key?',
+    );
+    (links[2].onPress as () => void)();
+    await flush();
+    expect(JSON.stringify(render())).toContain(
+      "Couldn't open the website. Go to console.x.ai in your browser.",
+    );
   });
 });

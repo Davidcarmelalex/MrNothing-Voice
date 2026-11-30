@@ -1,9 +1,13 @@
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { font } from '@/theme/fonts';
 import { space, type, usePalette } from '@/theme/tokens';
 
 export const UNAVAILABLE_COPY = 'Unavailable right now';
+
+/** How long Trying again shows when the retry cannot say when it is done. */
+export const RETRY_FEEDBACK_MS = 1500;
 
 /**
  * A server-backed Settings row that could not load: it keeps its place and label, says so in a
@@ -15,10 +19,29 @@ export function UnavailableRow({
   divider = true,
 }: {
   label: string;
-  onRetry: () => void;
+  /** May return a promise: the row shows Trying again until it settles. */
+  onRetry: () => void | Promise<void>;
   divider?: boolean;
 }) {
   const palette = usePalette();
+  const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  function retry() {
+    if (busy) return;
+    setBusy(true);
+    const done = () => {
+      if (alive.current) setBusy(false);
+    };
+    const result = onRetry();
+    if (result === undefined) setTimeout(done, RETRY_FEEDBACK_MS);
+    else void result.then(done, done);
+  }
   return (
     <View
       style={[
@@ -33,10 +56,14 @@ export function UnavailableRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Try again: ${label}`}
-        onPress={onRetry}
+        accessibilityState={{ busy, disabled: busy }}
+        disabled={busy}
+        onPress={retry}
         style={({ pressed }) => [styles.button, { opacity: pressed ? 0.6 : 1 }]}
       >
-        <Text style={[styles.buttonLabel, { color: palette.textSecondary }]}>Try again</Text>
+        <Text style={[styles.buttonLabel, { color: palette.textSecondary }]}>
+          {busy ? 'Trying again' : 'Try again'}
+        </Text>
       </Pressable>
     </View>
   );

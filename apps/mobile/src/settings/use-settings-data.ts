@@ -28,21 +28,21 @@ export function useSettingsData(): {
   /** The voice service row is shown: the server has it, even when it did not answer just now. */
   voiceAccounts: boolean;
   voiceAccountsUnavailable: boolean;
-  retryUsage: () => void;
-  retryVoiceAccounts: () => void;
+  retryUsage: () => Promise<void> | undefined;
+  retryVoiceAccounts: () => Promise<void> | undefined;
 } {
   const [usage, setUsage] = useState<Usage>({ state: 'loading' });
   const [voice, setVoice] = useState<VoiceAccounts>('loading');
   const retrying = useRef<Record<string, AbortController | undefined>>({});
 
-  const loadUsage = useCallback((signal: AbortSignal) => {
+  const loadUsage = useCallback((signal: AbortSignal): Promise<void> | undefined => {
     const api = twringApi();
     if (api === undefined) {
       setUsage({ state: 'unavailable' });
-      return;
+      return undefined;
     }
     const started = demoLine.generation;
-    api.usage(signal).then(
+    return api.usage(signal).then(
       (result) => {
         if (signal.aborted) return;
         setUsage({ state: 'loaded', usage: result });
@@ -57,10 +57,10 @@ export function useSettingsData(): {
     );
   }, []);
 
-  const loadVoice = useCallback((signal: AbortSignal) => {
+  const loadVoice = useCallback((signal: AbortSignal): Promise<void> | undefined => {
     const api = twringApi();
-    if (api === undefined) return;
-    api.listSpeechKeys(signal).then(
+    if (api === undefined) return undefined;
+    return api.listSpeechKeys(signal).then(
       () => {
         if (!signal.aborted) setVoice('on');
       },
@@ -72,9 +72,9 @@ export function useSettingsData(): {
 
   useFocusRefresh(() => {
     const controller = new AbortController();
-    loadUsage(controller.signal);
+    void loadUsage(controller.signal);
     void languageStore.load(true);
-    loadVoice(controller.signal);
+    void loadVoice(controller.signal);
     return () => controller.abort();
   });
 
@@ -83,23 +83,21 @@ export function useSettingsData(): {
     const open = retrying.current;
     return () => Object.values(open).forEach((controller) => controller?.abort());
   }, []);
-  const retry = useCallback((key: string, run: (signal: AbortSignal) => void) => {
-    retrying.current[key]?.abort();
-    const controller = new AbortController();
-    retrying.current[key] = controller;
-    run(controller.signal);
-  }, []);
+  const retry = useCallback(
+    (key: string, run: (signal: AbortSignal) => Promise<void> | undefined) => {
+      retrying.current[key]?.abort();
+      const controller = new AbortController();
+      retrying.current[key] = controller;
+      return run(controller.signal);
+    },
+    [],
+  );
 
   return {
     usage,
     voiceAccounts: voice === 'on' || voice === 'unavailable',
     voiceAccountsUnavailable: voice === 'unavailable',
-    retryUsage: () => {
-      setUsage({ state: 'loading' });
-      retry('usage', loadUsage);
-    },
-    retryVoiceAccounts: () => {
-      retry('voice', loadVoice);
-    },
+    retryUsage: () => retry('usage', loadUsage),
+    retryVoiceAccounts: () => retry('voice', loadVoice),
   };
 }

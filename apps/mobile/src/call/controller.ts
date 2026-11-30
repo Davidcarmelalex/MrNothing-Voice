@@ -199,7 +199,7 @@ const COPY: Record<CallErrorCode, { message: string; retryable: boolean }> = {
   },
   SPEECH_KEY_REFUSED: {
     message:
-      'Your voice account key was refused, so the call ended. Update it in Settings, under Advanced.',
+      'Your voice service key was refused, so the call ended. Update it in Settings, under Advanced.',
     retryable: false,
   },
   AUDIO_UNAVAILABLE: { message: AUDIO_UNAVAILABLE_MESSAGE, retryable: true },
@@ -452,7 +452,7 @@ export class CallController {
                   ? demoLimitMessage(error.resetsAt, new Date(), undefined, demoLine.callsAllowed)
                   : code === 'SPEECH_KEY_REFUSED'
                     ? (error.serverMessage ??
-                      "Couldn't read your saved voice account key. Add it again in Settings.")
+                      "Couldn't read your saved voice service key. Add it again in Settings, under Advanced.")
                     : undefined,
         );
       }

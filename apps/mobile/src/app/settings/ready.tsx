@@ -15,9 +15,11 @@ export default function ReadyToRingScreen() {
   const readiness = useReadiness();
   return (
     <Screen back title="Ready to ring">
-      <Text style={[type.body, styles.status, { color: palette.textSecondary }]}>
-        {readyToRingValue(readiness.rows)}
-      </Text>
+      {readiness.read && (
+        <Text style={[type.body, styles.status, { color: palette.textSecondary }]}>
+          {readyToRingValue(readiness.rows)}
+        </Text>
+      )}
       <ReadinessChecklist rows={readiness.rows} onFix={(id) => void readiness.fix(id)} />
     </Screen>
   );

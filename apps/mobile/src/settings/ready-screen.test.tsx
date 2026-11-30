@@ -11,7 +11,7 @@ vi.mock('@/components/ReadinessChecklist', () => ({ ReadinessChecklist: 'Readine
 vi.mock('@/components/Screen', () => ({ Screen: 'Screen' }));
 vi.mock('@/ring/readiness', () => import('../ring/readiness'));
 vi.mock('@/ring/use-readiness', () => ({
-  useReadiness: () => ({ rows: mocks.rows, fix: mocks.fix }),
+  useReadiness: () => ({ rows: mocks.rows, read: true, refresh: vi.fn(), fix: mocks.fix }),
 }));
 vi.mock('@/theme/tokens', () => ({
   space: new Proxy({}, { get: () => 0 }),

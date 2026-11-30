@@ -14,7 +14,7 @@ export function AdvancedSection({
   group: SettingsGroupSpec;
   /** The server has voice services but did not answer: the row stays and offers Try again. */
   voiceServiceUnavailable?: boolean;
-  onRetryVoiceService?: () => void;
+  onRetryVoiceService?: () => void | Promise<void>;
 }) {
   const has = (id: (typeof group.rows)[number]) => group.rows.includes(id);
   return (

@@ -733,7 +733,8 @@ describe('CallController failures', () => {
     expect(ctx.controller.getView().call).toMatchObject({
       error: {
         code: 'SPEECH_KEY_REFUSED',
-        message: "Couldn't read your saved voice account key. Add it again in Settings.",
+        message:
+          "Couldn't read your saved voice service key. Add it again in Settings, under Advanced.",
       },
     });
   });
