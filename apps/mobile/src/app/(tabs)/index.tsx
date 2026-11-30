@@ -1,6 +1,6 @@
 import type { Agent } from '@twring/contracts';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { agentCache, OFFLINE_SAVED_AGENTS } from '@/agents/agent-cache';
@@ -23,16 +23,7 @@ import { mobileEnv } from '@/config/env';
 import { demoExhausted, demoLine, demoOff, useDemoLine } from '@/demo/demo-line';
 import { useFocusRefresh } from '@/hooks/foreground';
 import { STATUS_POLL_MS, useResource } from '@/hooks/useResource';
-import {
-  firstRunDecision,
-  firstRunShownThisRun,
-  firstRunUser,
-  loadOnboardingSeen,
-  noteFirstRunShown,
-  rememberOnboardingSeen,
-  seenForUser,
-  seenInProcess,
-} from '@/onboarding/state';
+import { firstRunUser, rememberOnboardingSeen } from '@/onboarding/state';
 import { DEMO_TARGET } from '@/onboarding/first-run';
 import { publishRecentShortcuts, shortcutsGeneration } from '@/platform/shortcuts';
 import { markAgentMissedSeen, missedGeneration, setMissedEntries } from '@/ring/missed-seen';
@@ -92,37 +83,13 @@ export default function AgentsScreen() {
   const { agents: missed } = useUnseenMissed();
   const auth = useAuth();
   const userId = firstRunUser(auth);
-  const [firstRunLoaded, setFirstRunLoaded] = useState<
-    { userId: string; value: boolean } | undefined
-  >(undefined);
-  // Keyed by account: another account's flag never decides this one's first run.
-  const firstRunSeen =
-    userId !== undefined && seenInProcess(userId) ? true : seenForUser(firstRunLoaded, userId);
+  // First run is decided at the root before this screen shows (spec 5.3); an empty list shows its
+  // own empty state. A person with agents is still marked done with first run here.
+  const agentCount = agents.stale ? undefined : agents.data?.length;
   useEffect(() => {
-    if (userId === undefined) return;
-    let live = true;
-    void loadOnboardingSeen(userId).then((value) => {
-      if (live) setFirstRunLoaded({ userId, value });
-    });
-    return () => {
-      live = false;
-    };
-  }, [userId]);
-  useEffect(() => {
-    if (userId === undefined) return;
-    const decision = firstRunDecision({
-      agentCount: agents.data?.length,
-      stale: agents.stale,
-      seen: firstRunSeen,
-      shownThisRun: firstRunShownThisRun(),
-    });
-    if (decision === 'show') {
-      noteFirstRunShown();
-      router.replace('/onboarding');
-    } else if (decision === 'skip-and-remember') {
+    if (userId !== undefined && agentCount !== undefined && agentCount > 0)
       rememberOnboardingSeen(userId);
-    }
-  }, [agents.data, agents.stale, firstRunSeen, userId]);
+  }, [agentCount, userId]);
   useEffect(() => {
     if (!mobileEnv.ok) console.warn('[twring] missing configuration', mobileEnv.issues.join('; '));
   }, []);

@@ -133,3 +133,45 @@ export function firstRunDecision(input: {
   if (input.agentCount > 0) return 'skip-and-remember';
   return input.shownThisRun ? 'skip' : 'show';
 }
+
+/** The first run decision waits this long for the agent list before it opens Agents. */
+export const FIRST_RUN_LIST_TIMEOUT_MS = 8_000;
+
+/**
+ * Where a signed-in member lands, decided at the root while the splash is held (spec 5.3), so a
+ * new person goes straight to first run and never sees Agents first. A failed or slow list opens
+ * Agents, which shows its own empty state or error; first run opens at most once per app run.
+ */
+export async function decideFirstRunRoute(input: {
+  userId: string;
+  listAgents: (signal: AbortSignal) => Promise<readonly unknown[]>;
+  signal: AbortSignal;
+  timeoutMs?: number;
+}): Promise<'onboarding' | 'agents'> {
+  const seenAlready = seenInProcess(input.userId) || (await loadOnboardingSeen(input.userId));
+  if (seenAlready || input.signal.aborted) return 'agents';
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  input.signal.addEventListener('abort', abort);
+  const timer = setTimeout(abort, input.timeoutMs ?? FIRST_RUN_LIST_TIMEOUT_MS);
+  let agentCount: number;
+  try {
+    agentCount = (await input.listAgents(controller.signal)).length;
+  } catch {
+    return 'agents';
+  } finally {
+    clearTimeout(timer);
+    input.signal.removeEventListener('abort', abort);
+  }
+  if (controller.signal.aborted) return 'agents';
+  const decision = firstRunDecision({
+    agentCount,
+    stale: false,
+    seen: false,
+    shownThisRun: firstRunShownThisRun(),
+  });
+  if (decision === 'skip-and-remember') rememberOnboardingSeen(input.userId);
+  if (decision !== 'show') return 'agents';
+  noteFirstRunShown();
+  return 'onboarding';
+}

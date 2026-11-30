@@ -1,6 +1,6 @@
 import { registerGlobals } from '@livekit/react-native';
 import { useFonts } from 'expo-font';
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, router, Stack, ThemeProvider, useRootNavigationState } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
@@ -10,17 +10,20 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { useAuth } from '@/auth';
 import { checkAccess, useAccess, useAccessIdentity } from '@/access/store';
+import { twringApi } from '@/api';
 import { StartupWait } from '@/components/StartupWait';
 import { REDESIGN } from '@/config/redesign';
 import { mobileEnv } from '@/config/env';
 import { useSlowStart } from '@/hooks/slow-start';
 import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
+import { decideFirstRunRoute, firstRunUser } from '@/onboarding/state';
 import { callBackgroundService } from '@/platform/call-service';
 import { useShortcutRouting } from '@/platform/shortcut-routing';
 import { claimShortcutsOwner, clearShortcutsOnAccountChange } from '@/platform/shortcuts';
 import { ringState, useRingCoordinator } from '@/ring/service';
 import { watchServerIdentity } from '@/servers/switching';
+import { appSplash } from '@/startup/app-splash';
 import { FONT_ASSETS } from '@/theme/fonts';
 import { callPalette } from '@/theme/tokens';
 
@@ -41,7 +44,8 @@ if (__DEV__) {
 initSentry(mobileEnv);
 // No call exists at JS startup: clear a call service orphaned by a JS reload (ADR-019).
 void callBackgroundService.stop().catch(() => undefined);
-// Keep the splash up until the stored session is read, so no protected screen flashes (ADR-021).
+// Keep the splash up until the stored session is read and the first screen has laid out, so no
+// protected screen flashes (ADR-021) and two screens never show at once (spec 5.1).
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 // Staging and development builds print app-feel timings (adb logcat, ReactNativeJS); production
 // keeps them in memory only.
@@ -71,12 +75,43 @@ function RootLayout() {
   const member = signedIn && sameAccount && access.status === 'member';
   const accessPending =
     signedIn && (!sameAccount || access.status === 'unknown' || access.status === 'checking');
-  const waiting = loading || accessPending || !fontsReady;
+  // First run is decided here while the splash is held, so a new person never sees Agents first.
+  const firstRunFor = member ? firstRunUser(auth) : undefined;
+  const [firstRun, setFirstRun] = useState<
+    { userId: string; route: 'onboarding' | 'agents' } | undefined
+  >(undefined);
+  // Only the cold open waits for it; after that a new sign-in is sent on from Agents' place.
+  const [shown, setShown] = useState(false);
+  const firstRunPending =
+    REDESIGN && !shown && firstRunFor !== undefined && firstRun?.userId !== firstRunFor;
+  const waiting = loading || accessPending || !fontsReady || firstRunPending;
+  // A slow first open shows StartupWait, drawn to match the splash; it hands off when laid out.
   const slow = useSlowStart(REDESIGN && waiting);
+
   useEffect(() => {
-    // The splash gives way to "Still connecting..." on a slow first open (spec 5.1).
-    if (slow) SplashScreen.hide();
-  }, [slow]);
+    if (!REDESIGN || firstRunFor === undefined) return;
+    const controller = new AbortController();
+    void decideFirstRunRoute({
+      userId: firstRunFor,
+      listAgents: (signal) => twringApi()?.listAgents(signal) ?? Promise.resolve([]),
+      signal: controller.signal,
+    }).then((route) => {
+      if (!controller.signal.aborted) setFirstRun({ userId: firstRunFor, route });
+    });
+    return () => controller.abort();
+  }, [firstRunFor]);
+
+  // First run replaces Agents before the splash leaves; the onboarding screen then hands off.
+  const navigationReady = useRootNavigationState()?.key !== undefined;
+  const firstRunHere =
+    firstRun !== undefined && firstRun.userId === firstRunFor && firstRun.route === 'onboarding';
+  const toOnboarding = !waiting && navigationReady && firstRunHere;
+  const sentToOnboarding = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!toOnboarding || sentToOnboarding.current === firstRunFor) return;
+    sentToOnboarding.current = firstRunFor;
+    router.replace('/onboarding');
+  }, [toOnboarding, firstRunFor]);
 
   useEffect(() => {
     void checkAccess(auth);
@@ -102,11 +137,12 @@ function RootLayout() {
   }, [signedIn, accessPending]);
 
   useEffect(() => {
-    if (!loading && !accessPending && fontsReady) {
-      SplashScreen.hide();
-      startupDone();
-    }
-  }, [loading, accessPending, fontsReady]);
+    if (waiting) return;
+    startupDone();
+    // A screen that never lays out must not keep the splash up for good.
+    const fallback = setTimeout(() => appSplash.ready(), 1500);
+    return () => clearTimeout(fallback);
+  }, [waiting]);
 
   // Crash reports carry only a hash of the signed-in user.
   const userId = auth.status === 'signed_in' ? auth.userId : undefined;
@@ -130,7 +166,14 @@ function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
         <ThemeProvider value={DarkTheme}>
-          <View style={{ flex: 1 }}>
+          <View
+            style={{ flex: 1 }}
+            onLayout={() => {
+              setShown(true);
+              // Going to first run: the onboarding screen hands off once it has laid out.
+              if (!firstRunHere) appSplash.ready();
+            }}
+          >
             <ShortcutRouting />
             <Stack screenOptions={{ headerShown: false }}>
               {/*

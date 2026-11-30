@@ -8,6 +8,7 @@ type DemoState =
 const mocks = vi.hoisted(() => ({
   resource: {},
   replace: vi.fn(),
+  remember: vi.fn(),
   chatsReady: true,
   push: vi.fn(),
   startCall: vi.fn(),
@@ -71,15 +72,8 @@ vi.mock('@/hooks/useResource', () => ({
 }));
 vi.mock('@/auth', () => ({ useAuth: () => ({ status: 'signed_in', userId: 'u1' }) }));
 vi.mock('@/onboarding/state', () => ({
-  firstRunDecision: (input: { agentCount?: number; stale: boolean }) =>
-    input.agentCount === 0 && !input.stale ? 'show' : 'wait',
-  firstRunShownThisRun: () => false,
   firstRunUser: () => 'u1',
-  loadOnboardingSeen: () => Promise.resolve(false),
-  noteFirstRunShown: () => undefined,
-  rememberOnboardingSeen: () => undefined,
-  seenForUser: () => false,
-  seenInProcess: () => false,
+  rememberOnboardingSeen: mocks.remember,
 }));
 vi.mock('@/onboarding/first-run', () => ({
   DEMO_TARGET: { agentId: 'demo', name: 'Twring demo' },
@@ -178,10 +172,18 @@ describe('agents home offline', () => {
     expect(avatar?.props.online).toBeUndefined();
   });
 
-  it('a fresh empty list still goes to onboarding', async () => {
+  it('a fresh empty list stays on Agents: first run is decided at the root', async () => {
     mocks.resource = { data: [], stale: false, error: undefined, loading: false };
     await render();
-    expect(mocks.replace).toHaveBeenCalledWith('/onboarding');
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.remember).not.toHaveBeenCalled();
+  });
+
+  it('a fresh list with agents marks first run done', async () => {
+    mocks.remember.mockClear();
+    mocks.resource = { data: [agent], stale: false, error: undefined, loading: false };
+    await render();
+    expect(mocks.remember).toHaveBeenCalledWith('u1');
   });
 
   it('shows the skeleton, not agent-only rows, until the chat list or its saved copy is ready', async () => {
