@@ -39,7 +39,10 @@ vi.mock('@/agents/home-rows', () => ({
 vi.mock('@/api', () => ({ twringApi: () => undefined }));
 vi.mock('@/call/start', () => ({ startCall: vi.fn() }));
 vi.mock('@/config/env', () => ({ mobileEnv: { ok: true } }));
-vi.mock('@/platform/shortcuts', () => ({ publishRecentShortcuts: vi.fn() }));
+vi.mock('@/platform/shortcuts', () => ({
+  publishRecentShortcuts: vi.fn(),
+  shortcutsGeneration: () => 0,
+}));
 vi.mock('@/hooks/foreground', () => ({ useFocusRefresh: () => undefined }));
 vi.mock('@/hooks/useResource', () => ({
   STATUS_POLL_MS: 1,
@@ -62,6 +65,7 @@ vi.mock('@/onboarding/first-run', () => ({
 }));
 vi.mock('@/ring/missed-seen', () => ({
   markAgentMissedSeen: vi.fn(),
+  missedGeneration: () => 0,
   setMissedEntries: vi.fn(),
 }));
 vi.mock('@/ring/use-missed', () => ({

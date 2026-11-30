@@ -1,6 +1,5 @@
 import { registerGlobals } from '@livekit/react-native';
 import { useFonts } from 'expo-font';
-import { useQuickActionRouting } from 'expo-quick-actions/router';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -18,7 +17,8 @@ import { useSlowStart } from '@/hooks/slow-start';
 import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
 import { callBackgroundService } from '@/platform/call-service';
-import { clearShortcutsOnAccountChange } from '@/platform/shortcuts';
+import { useShortcutRouting } from '@/platform/shortcut-routing';
+import { claimShortcutsOwner, clearShortcutsOnAccountChange } from '@/platform/shortcuts';
 import { ringState, useRingCoordinator } from '@/ring/service';
 import { watchServerIdentity } from '@/servers/switching';
 import { FONT_ASSETS } from '@/theme/fonts';
@@ -49,11 +49,15 @@ if (!mobileEnv.ok || mobileEnv.env.CORD_ENV !== 'production') {
   setPerfSink((sample) => console.info('[perf]', JSON.stringify(sample)));
 }
 
+/** Mounted with the navigator, after the startup wait: a shortcut tap can only navigate then. */
+function ShortcutRouting() {
+  useShortcutRouting();
+  return null;
+}
+
 function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
   const [fontsTimedOut, setFontsTimedOut] = useState(false);
-  // A long-press shortcut on the app icon opens /shortcut?agentId=... (spec 5.6).
-  useQuickActionRouting();
   const auth = useAuth();
   const access = useAccess();
   const accessIdentity = useAccessIdentity();
@@ -110,7 +114,10 @@ function RootLayout() {
   const lastUserId = useRef<string | undefined>(undefined);
   useEffect(() => {
     clearShortcutsOnAccountChange(lastUserId.current, userId);
-    if (userId !== undefined) lastUserId.current = userId;
+    if (userId !== undefined) {
+      lastUserId.current = userId;
+      claimShortcutsOwner(userId);
+    }
   }, [userId]);
 
   // Agents can ring this phone while a member is signed in. Signed out or while Twring is full, they
@@ -124,6 +131,7 @@ function RootLayout() {
       <KeyboardProvider>
         <ThemeProvider value={DarkTheme}>
           <View style={{ flex: 1 }}>
+            <ShortcutRouting />
             <Stack screenOptions={{ headerShown: false }}>
               {/*
           Every app screen is listed here: a screen left out would be reachable while signed out.

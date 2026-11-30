@@ -33,8 +33,8 @@ import {
   seenInProcess,
 } from '@/onboarding/state';
 import { DEMO_TARGET } from '@/onboarding/first-run';
-import { publishRecentShortcuts } from '@/platform/shortcuts';
-import { markAgentMissedSeen, setMissedEntries } from '@/ring/missed-seen';
+import { publishRecentShortcuts, shortcutsGeneration } from '@/platform/shortcuts';
+import { markAgentMissedSeen, missedGeneration, setMissedEntries } from '@/ring/missed-seen';
 import { useUnseenMissed } from '@/ring/use-missed';
 import { radius, space, type, usePalette } from '@/theme/tokens';
 import { useChatList } from '@/threads/chats';
@@ -48,13 +48,17 @@ function useMissedRefresh(): void {
     const api = twringApi();
     if (!api) return;
     const controller = new AbortController();
+    // A sign-out while this loads must not bring the old account's list or names back.
+    const missedFrom = missedGeneration();
+    const shortcutsFrom = shortcutsGeneration();
     void api
       .history(controller.signal)
       .then(async (entries) => {
         if (controller.signal.aborted) return;
-        setMissedEntries(entries);
+        setMissedEntries(entries, missedFrom);
         const list = await savedAgents.load();
-        if (list && !controller.signal.aborted) publishRecentShortcuts(entries, list);
+        if (list && !controller.signal.aborted)
+          publishRecentShortcuts(entries, list, shortcutsFrom);
       })
       .catch(() => undefined);
     return () => controller.abort();
