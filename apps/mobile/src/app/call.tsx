@@ -668,6 +668,8 @@ function FinishedCall({
     onLeaveRef.current = () => sender.leave();
     return () => {
       onLeaveRef.current = undefined;
+      // Any other unmount (not Back, Close, Retry or Connect) keeps the chosen rating too.
+      sender.leave();
     };
   }, [onLeaveRef, sender]);
   // Every way out sends the rating the person chose, once (nothing if they chose none).
@@ -737,7 +739,7 @@ function FinishedCall({
   };
 
   return (
-    // The rating note opens the keyboard: keep Send and Done above it, as the chat screen does.
+    // The rating note opens the keyboard: keep Done above it, as the chat screen does.
     <KeyboardAvoidingView behavior="padding" style={styles.outcomeKeyboard}>
       <View style={styles.topBar}>
         <CallBackButton onPress={exit} />

@@ -50,4 +50,15 @@ describe('missed-call notification Call back', () => {
       params: { id: A.id },
     });
   });
+  it('lands on Agents when the agent was deleted', () => {
+    expect(callBackRoute({ agentId: 'agt_gonegonegonegonegone' }, true, [A])).toEqual({
+      pathname: '/',
+    });
+  });
+  it('keeps the chat when the agent still exists', () => {
+    expect(callBackRoute({ agentId: A.id }, true, [A])).toEqual({
+      pathname: '/chats/[agentId]',
+      params: { agentId: A.id },
+    });
+  });
 });

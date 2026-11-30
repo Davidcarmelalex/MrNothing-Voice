@@ -1,8 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Agent } from '@twring/contracts';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { twringApi } from '@/api';
@@ -90,21 +92,28 @@ export default function HistoryScreen() {
   const callBack = parseCallBack(params);
   const callBackId = callBack?.agentId;
   const callBackName = callBack?.name;
+  // The link waits until chats and the agents list are known, so it does not route too early.
+  const chatsKnown = chats.ready;
+  const agentsKnown = agents.data !== undefined || agents.error !== undefined;
   useEffect(() => {
-    if (callBackId === undefined) return;
+    if (callBackId === undefined || !chatsKnown || !agentsKnown) return;
     router.setParams({ call_back: undefined, name: undefined });
     router.push(
       callBackRoute(
         { agentId: callBackId, ...(callBackName !== undefined && { name: callBackName }) },
         chats.available,
+        agents.data,
       ),
     );
-  }, [callBackId, callBackName, chats.available]);
+  }, [callBackId, callBackName, chats.available, chatsKnown, agentsKnown, agents.data]);
 
   // Deleted entries leave the list as soon as the server confirms, before the reload lands.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [confirm, setConfirm] = useState<{ kind: 'one'; id: string } | { kind: 'all' }>();
   const [busy, setBusy] = useState(false);
+  // The swipe rows, closed whenever the confirm sheet opens or goes away.
+  const swipeRows = useRef(new Map<string, SwipeableMethods>());
+  const closeRow = () => swipeRows.current.forEach((row) => row.close());
   const [deleteError, setDeleteError] = useState<ErrorCopy>();
   const entries = withoutRemoved(history.data ?? [], removed);
 
@@ -120,10 +129,12 @@ export default function HistoryScreen() {
         () => {
           setRemoved((current) => new Set([...current, ...ids]));
           setConfirm(undefined);
+          closeRow();
           history.reload({ silent: true });
         },
         (error: unknown) => {
           setConfirm(undefined);
+          closeRow();
           setDeleteError(confirm.kind === 'all' ? clearErrorCopy(error) : apiErrorCopy(error));
         },
       )
@@ -204,6 +215,7 @@ export default function HistoryScreen() {
                       size={44}
                     />
                   );
+                  const tap = recentsTap(item, agents.data);
                   const missed = row.kind === 'missed';
                   const reason = item.reason?.trim();
                   const listRow = (
@@ -218,8 +230,10 @@ export default function HistoryScreen() {
                       lineTone={row.kind === 'missed' || row.failed ? 'danger' : 'secondary'}
                       {...(missed && reason ? { line2: reason } : {})}
                       accessibilityLabel={row.accessibilityLabel}
+                      {...(tap.kind !== 'none' && {
+                        accessibilityHint: tap.kind === 'chat' ? 'Opens chat' : 'Calls back',
+                      })}
                       onPress={() => {
-                        const tap = recentsTap(item, agents.data);
                         if (tap.kind === 'call')
                           startCall({ agentId: tap.agentId, name: tap.name });
                         else if (tap.kind === 'chat')
@@ -227,6 +241,8 @@ export default function HistoryScreen() {
                             pathname: '/chats/[agentId]',
                             params: { agentId: tap.agentId },
                           });
+                        // A removed agent has nothing to call: the Agents tab is where to go next.
+                        else router.navigate('/');
                       }}
                       {...rowActions(item.call_id)}
                     />
@@ -236,6 +252,10 @@ export default function HistoryScreen() {
                   return (
                     <ReanimatedSwipeable
                       key={row.key}
+                      ref={(instance) => {
+                        if (instance) swipeRows.current.set(item.call_id, instance);
+                        else swipeRows.current.delete(item.call_id);
+                      }}
                       friction={2}
                       rightThreshold={40}
                       renderRightActions={() => (
@@ -243,7 +263,10 @@ export default function HistoryScreen() {
                           <TextButton
                             label="Delete"
                             tone="danger"
-                            onPress={() => setConfirm({ kind: 'one', id: item.call_id })}
+                            onPress={() => {
+                              setConfirm({ kind: 'one', id: item.call_id });
+                              closeRow();
+                            }}
                           />
                         </View>
                       )}
@@ -260,7 +283,10 @@ export default function HistoryScreen() {
         visible={confirm !== undefined}
         title={confirm?.kind === 'all' ? 'Clear Recents?' : 'Delete this call?'}
         onClose={() => {
-          if (!busy) setConfirm(undefined);
+          if (!busy) {
+            setConfirm(undefined);
+            closeRow();
+          }
         }}
       >
         <View style={styles.sheet}>
@@ -275,7 +301,14 @@ export default function HistoryScreen() {
             disabled={busy}
             onPress={runDelete}
           />
-          <GhostButton label="Cancel" disabled={busy} onPress={() => setConfirm(undefined)} />
+          <GhostButton
+            label="Cancel"
+            disabled={busy}
+            onPress={() => {
+              setConfirm(undefined);
+              closeRow();
+            }}
+          />
         </View>
       </Sheet>
     </Screen>

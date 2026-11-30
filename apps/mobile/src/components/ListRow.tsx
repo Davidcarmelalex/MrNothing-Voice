@@ -28,6 +28,7 @@ interface Props {
   accessibilityActions?: readonly AccessibilityActionInfo[];
   onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
   accessibilityLabel: string;
+  accessibilityHint?: string;
 }
 
 /** The one list row: avatar, title and time, a status line, and a fixed right column. */
@@ -47,6 +48,7 @@ export function ListRow({
   accessibilityActions,
   onAccessibilityAction,
   accessibilityLabel,
+  accessibilityHint,
 }: Props) {
   const palette = usePalette();
   const lineColor = {
@@ -113,6 +115,7 @@ export function ListRow({
         <Pressable
           {...(onPress !== undefined && { accessibilityRole: 'button' as const })}
           accessibilityLabel={accessibilityLabel}
+          accessibilityHint={accessibilityHint}
           accessibilityActions={accessibilityActions}
           onAccessibilityAction={onAccessibilityAction}
           onPress={onPress}
@@ -125,6 +128,7 @@ export function ListRow({
         <View
           accessible
           accessibilityLabel={accessibilityLabel}
+          accessibilityHint={accessibilityHint}
           accessibilityActions={accessibilityActions}
           onAccessibilityAction={onAccessibilityAction}
           style={styles.main}

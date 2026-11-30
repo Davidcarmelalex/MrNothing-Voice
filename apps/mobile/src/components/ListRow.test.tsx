@@ -50,3 +50,25 @@ it('puts the control in the right column', () => {
   });
   expect(rightColumn(row as ReactElement<{ children: ReactNode }>).props.children).toBe(control);
 });
+
+it('forwards the hint to a pressable row and a plain one', () => {
+  const pressable = ListRow({
+    avatar: null,
+    title: 'Hermes',
+    accessibilityLabel: 'Hermes',
+    accessibilityHint: 'Calls back',
+    onPress: () => undefined,
+  }) as ReactElement<{ children: ReactNode }>;
+  const plain = ListRow({
+    avatar: null,
+    title: 'Hermes',
+    accessibilityLabel: 'Hermes',
+    accessibilityHint: 'Opens chat',
+  }) as ReactElement<{ children: ReactNode }>;
+  const main = (row: ReactElement<{ children: ReactNode }>) =>
+    Children.toArray(row.props.children).filter(isValidElement)[0] as ReactElement<{
+      accessibilityHint?: string;
+    }>;
+  expect(main(pressable).props.accessibilityHint).toBe('Calls back');
+  expect(main(plain).props.accessibilityHint).toBe('Opens chat');
+});

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import {
@@ -13,6 +13,8 @@ import {
 import { Field } from '@/components/Field';
 import { useActiveServer } from '@/servers/active';
 import { space, type, usePalette, radius } from '@/theme/tokens';
+
+const REVEAL_TEXT = 'What went wrong? Choose what applies, or add a note.';
 
 const issues: readonly { label: string; value: Issue }[] = [
   { label: 'Cut me off', value: 'cut_off' },
@@ -30,6 +32,11 @@ export function CallFeedback({ sender }: { sender: ReturnType<typeof createFeedb
     sender.update(next);
   };
   const { rating } = draft;
+  const revealed = showsIssues(draft);
+  // Android reads the polite live region below; iOS needs an explicit announcement.
+  useEffect(() => {
+    if (revealed && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(REVEAL_TEXT);
+  }, [revealed]);
 
   // Ratings go to Twring's service; a person's own server has no one to send them to.
   if (selfhosted) return null;
@@ -61,9 +68,9 @@ export function CallFeedback({ sender }: { sender: ReturnType<typeof createFeedb
           </Pressable>
         ))}
       </View>
-      {showsIssues(draft) && (
+      {revealed && (
         <>
-          <View style={styles.container}>
+          <View style={styles.container} accessibilityLiveRegion="polite">
             <Text style={[type.bodyEmphasis, { color: palette.textPrimary }]}>
               What went wrong?
             </Text>

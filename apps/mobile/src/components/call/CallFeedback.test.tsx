@@ -4,7 +4,8 @@ import type * as ReactModule from 'react';
 
 const harness = vi.hoisted(() => {
   const active: { kind: string } = { kind: 'hosted' };
-  return { values: [] as unknown[], cursor: 0, active };
+  const effects: (() => void)[] = [];
+  return { values: [] as unknown[], cursor: 0, active, effects, announce: vi.fn(), os: 'ios' };
 });
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactModule>();
@@ -24,10 +25,18 @@ vi.mock('react', async (importOriginal) => {
       ];
     },
     useRef: (initial: unknown) => ({ current: initial }),
-    useEffect: () => undefined,
+    useEffect: (effect: () => void) => {
+      harness.effects.push(effect);
+    },
   };
 });
 vi.mock('react-native', () => ({
+  AccessibilityInfo: { announceForAccessibility: harness.announce },
+  Platform: {
+    get OS() {
+      return harness.os;
+    },
+  },
   Pressable: 'Pressable',
   View: 'View',
   Text: 'Text',
@@ -78,6 +87,9 @@ beforeEach(() => {
   harness.values = [];
   harness.cursor = 0;
   harness.active = { kind: 'hosted' };
+  harness.effects = [];
+  harness.announce.mockClear();
+  harness.os = 'ios';
 });
 
 describe('CallFeedback', () => {
@@ -106,6 +118,29 @@ describe('CallFeedback', () => {
     const tree = render({ sender: { update: vi.fn(), leave: vi.fn() } });
     expect(byLabel(tree, 'Send')).toBeUndefined();
     expect(byLabel(tree, 'Skip')).toBeUndefined();
+  });
+
+  it('announces the reveal on iOS and uses a live region for it', () => {
+    const sender = { update: vi.fn(), leave: vi.fn() };
+    byLabel(render({ sender }), '2 stars')?.props.onPress?.();
+    harness.effects = [];
+    const tree = render({ sender });
+    harness.effects.forEach((effect) => effect());
+    expect(harness.announce).toHaveBeenCalledTimes(1);
+    expect(find(tree, (props) => props.accessibilityLiveRegion === 'polite')).toBeDefined();
+  });
+
+  it('does not announce before a low rating or on Android', () => {
+    harness.effects = [];
+    render();
+    harness.effects.forEach((effect) => effect());
+    expect(harness.announce).not.toHaveBeenCalled();
+    byLabel(render(), '2 stars')?.props.onPress?.();
+    harness.os = 'android';
+    harness.effects = [];
+    render();
+    harness.effects.forEach((effect) => effect());
+    expect(harness.announce).not.toHaveBeenCalled();
   });
 
   it('shows no rating prompt on your own server', () => {

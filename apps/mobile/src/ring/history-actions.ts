@@ -25,7 +25,14 @@ export function recentsTap(
 }
 
 /** The notification's Call back opens the agent's chat with Call ready; it never calls by itself. */
-export function callBackRoute(link: CallBackLink, chatsAvailable: boolean) {
+export function callBackRoute(
+  link: CallBackLink,
+  chatsAvailable: boolean,
+  agents?: readonly Agent[],
+) {
+  // A deleted agent has no chat or page: land on the Agents tab.
+  if (agents !== undefined && !agents.some((agent) => agent.id === link.agentId))
+    return { pathname: '/' as const };
   return chatsAvailable
     ? { pathname: '/chats/[agentId]' as const, params: { agentId: link.agentId } }
     : { pathname: '/agents/[id]' as const, params: { id: link.agentId } };
