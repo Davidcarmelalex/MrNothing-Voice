@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => {
     phoneOnline: true,
     exporter: {},
     chatsAvailable: true,
-    api: undefined,
+    api: undefined as Record<string, unknown> | undefined,
     forgetAgent: vi.fn(),
     forgetChat: vi.fn(),
     goBack: vi.fn(),
