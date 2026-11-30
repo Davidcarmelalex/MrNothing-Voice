@@ -105,6 +105,7 @@ export function resetOnboardingStateForTests(): void {
   shownThisRun = false;
   seenAccounts.clear();
   writes = Promise.resolve();
+  opening = undefined;
 }
 
 export function noteFirstRunShown(): void {
@@ -135,28 +136,37 @@ export function firstRunDecision(input: {
 }
 
 /** The first run decision waits this long for the agent list before it opens Agents. */
-export const FIRST_RUN_LIST_TIMEOUT_MS = 8_000;
+export const FIRST_RUN_LIST_TIMEOUT_MS = 1_500;
 
 /**
- * Where a signed-in member lands, decided at the root while the splash is held (spec 5.3), so a
- * new person goes straight to first run and never sees Agents first. A failed or slow list opens
- * Agents, which shows its own empty state or error; first run opens at most once per app run.
+ * Where a signed-in member lands, decided at the root before the app is drawn (spec 5.3), so a new
+ * person goes straight to first run and never sees Agents first. A saved list with agents decides
+ * at once; no server, a failed list or a slow one opens Agents, which shows its own empty state or
+ * error. First run opens at most once per app run.
  */
 export async function decideFirstRunRoute(input: {
   userId: string;
-  listAgents: (signal: AbortSignal) => Promise<readonly unknown[]>;
+  loadSaved: () => Promise<readonly unknown[] | undefined>;
+  listAgents: ((signal: AbortSignal) => Promise<readonly unknown[]>) | undefined;
   signal: AbortSignal;
   timeoutMs?: number;
 }): Promise<'onboarding' | 'agents'> {
   const seenAlready = seenInProcess(input.userId) || (await loadOnboardingSeen(input.userId));
   if (seenAlready || input.signal.aborted) return 'agents';
+  const saved = await input.loadSaved().catch(() => undefined);
+  if (saved !== undefined && saved.length > 0) {
+    rememberOnboardingSeen(input.userId);
+    return 'agents';
+  }
+  const listAgents = input.listAgents;
+  if (listAgents === undefined) return 'agents';
   const controller = new AbortController();
   const abort = () => controller.abort();
   input.signal.addEventListener('abort', abort);
   const timer = setTimeout(abort, input.timeoutMs ?? FIRST_RUN_LIST_TIMEOUT_MS);
   let agentCount: number;
   try {
-    agentCount = (await input.listAgents(controller.signal)).length;
+    agentCount = (await listAgents(controller.signal)).length;
   } catch {
     return 'agents';
   } finally {
@@ -174,4 +184,29 @@ export async function decideFirstRunRoute(input: {
   if (decision !== 'show') return 'agents';
   noteFirstRunShown();
   return 'onboarding';
+}
+
+/** The account the app is opening straight into first run for, until onboarding has laid out. */
+let opening: string | undefined;
+const openingListeners = new Set<() => void>();
+
+export function openFirstRun(userId: string): void {
+  opening = userId;
+  openingListeners.forEach((listener) => listener());
+}
+
+/** Onboarding has laid out: the redirect and any cover over it are done. */
+export function firstRunOpened(): void {
+  if (opening === undefined) return;
+  opening = undefined;
+  openingListeners.forEach((listener) => listener());
+}
+
+export function firstRunOpening(): string | undefined {
+  return opening;
+}
+
+export function subscribeFirstRunOpening(listener: () => void): () => void {
+  openingListeners.add(listener);
+  return () => openingListeners.delete(listener);
 }

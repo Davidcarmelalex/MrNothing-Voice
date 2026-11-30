@@ -1,5 +1,8 @@
-/** How the native splash leaves once the first real screen has laid out (spec 5.1). */
-export const SPLASH_FADE_MS = 200;
+/** If nothing has handed off by then, the splash leaves anyway, whatever is mounted. */
+export const SPLASH_SAFETY_MS = 10_000;
+
+/** The exit is a straight cut: Android ignores `fade` and alpha-exits for `duration`. */
+export const SPLASH_EXIT = { duration: 0, fade: false } as const;
 
 export interface SplashOptions {
   duration: number;
@@ -13,26 +16,31 @@ export interface SplashHandoff {
 
 /**
  * One handoff from the native splash to the first screen. The splash is hidden exactly once, and
- * only after `ready`, so it never leaves before a screen is drawn under it. With reduced motion
- * it goes at once: a zero duration, since Android always animates the exit and ignores `fade`.
+ * only after `ready`, so it never leaves before a screen is drawn under it. It leaves in one frame:
+ * any fade would show the logo over the finished screen (spec 5.1).
  */
 export function createSplashHandoff(deps: {
   hide: () => void;
   setOptions: (options: SplashOptions) => void;
-  reducedMotion: () => boolean;
 }): SplashHandoff {
   let done = false;
   return {
     ready() {
       if (done) return;
       done = true;
-      const still = deps.reducedMotion();
-      deps.setOptions(
-        still ? { duration: 0, fade: false } : { duration: SPLASH_FADE_MS, fade: true },
-      );
+      deps.setOptions(SPLASH_EXIT);
       deps.hide();
     },
   };
+}
+
+/** Arms the safety cap at startup, independent of any component's lifetime. */
+export function armSplashSafety(
+  handoff: SplashHandoff,
+  setTimer: (run: () => void, ms: number) => unknown = setTimeout,
+  ms = SPLASH_SAFETY_MS,
+): void {
+  setTimer(() => handoff.ready(), ms);
 }
 
 /** The native splash logo width in points; app.config.ts `imageWidth` must stay the same. */

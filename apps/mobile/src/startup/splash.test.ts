@@ -1,17 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createSplashHandoff, SPLASH_FADE_MS } from './splash';
+import { armSplashSafety, createSplashHandoff, SPLASH_SAFETY_MS } from './splash';
 
-function handoff(reducedMotion = false) {
+function handoff() {
   const calls: string[] = [];
   const hide = vi.fn(() => calls.push('hide'));
   const setOptions = vi.fn(() => calls.push('options'));
-  return {
-    calls,
-    hide,
-    setOptions,
-    h: createSplashHandoff({ hide, setOptions, reducedMotion: () => reducedMotion }),
-  };
+  return { calls, hide, setOptions, h: createSplashHandoff({ hide, setOptions }) };
 }
 
 describe('createSplashHandoff', () => {
@@ -20,19 +15,38 @@ describe('createSplashHandoff', () => {
     expect(hide).not.toHaveBeenCalled();
   });
 
-  it('hides once, after setting the fade, and a second ready does nothing', () => {
+  it('hides once with a straight cut, and a second ready does nothing', () => {
     const { h, hide, setOptions, calls } = handoff();
     h.ready();
     h.ready();
     expect(hide).toHaveBeenCalledTimes(1);
     expect(setOptions).toHaveBeenCalledTimes(1);
-    expect(setOptions).toHaveBeenCalledWith({ duration: SPLASH_FADE_MS, fade: true });
+    expect(setOptions).toHaveBeenCalledWith({ duration: 0, fade: false });
     expect(calls).toEqual(['options', 'hide']);
   });
 
-  it('with reduced motion the splash goes at once, with no fade', () => {
-    const { h, setOptions } = handoff(true);
+  it('the safety cap hands off after 10 s if nothing else has', () => {
+    const { h, hide } = handoff();
+    let run: (() => void) | undefined;
+    let after = 0;
+    armSplashSafety(h, (fn, ms) => {
+      run = fn;
+      after = ms;
+    });
+    expect(after).toBe(SPLASH_SAFETY_MS);
+    expect(hide).not.toHaveBeenCalled();
+    run?.();
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  it('the safety cap does nothing after a real handoff', () => {
+    const { h, hide } = handoff();
+    let run: (() => void) | undefined;
+    armSplashSafety(h, (fn) => {
+      run = fn;
+    });
     h.ready();
-    expect(setOptions).toHaveBeenCalledWith({ duration: 0, fade: false });
+    run?.();
+    expect(hide).toHaveBeenCalledTimes(1);
   });
 });

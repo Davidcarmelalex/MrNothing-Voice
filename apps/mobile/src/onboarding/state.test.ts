@@ -170,41 +170,42 @@ describe('first run is decided at the root', () => {
     resetOnboardingStateForTests();
   });
   const signal = () => new AbortController().signal;
+  const none = () => Promise.resolve(undefined);
 
   it('a new person with no agents goes to first run, once per app run', async () => {
     const listAgents = vi.fn(() => Promise.resolve([]));
-    expect(await decideFirstRunRoute({ userId: 'u1', listAgents, signal: signal() })).toBe(
-      'onboarding',
-    );
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('onboarding');
     expect(firstRunShownThisRun()).toBe(true);
-    expect(await decideFirstRunRoute({ userId: 'u1', listAgents, signal: signal() })).toBe(
-      'agents',
-    );
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('agents');
   });
 
   it('an account already done with first run opens Agents without loading the list', async () => {
     rememberOnboardingSeen('u1');
     await onboardingWritesSettled();
     const listAgents = vi.fn(() => Promise.resolve([]));
-    expect(await decideFirstRunRoute({ userId: 'u1', listAgents, signal: signal() })).toBe(
-      'agents',
-    );
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('agents');
     expect(listAgents).not.toHaveBeenCalled();
   });
 
   it('a person with agents opens Agents and is remembered', async () => {
     const listAgents = () => Promise.resolve([{ id: 'a' }]);
-    expect(await decideFirstRunRoute({ userId: 'u1', listAgents, signal: signal() })).toBe(
-      'agents',
-    );
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('agents');
     expect(seenInProcess('u1')).toBe(true);
   });
 
   it('a failed list opens Agents, not first run', async () => {
     const listAgents = () => Promise.reject(new Error('offline'));
-    expect(await decideFirstRunRoute({ userId: 'u1', listAgents, signal: signal() })).toBe(
-      'agents',
-    );
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved: none, listAgents, signal: signal() }),
+    ).toBe('agents');
     expect(firstRunShownThisRun()).toBe(false);
   });
 
@@ -212,7 +213,35 @@ describe('first run is decided at the root', () => {
     const listAgents = (s: AbortSignal) =>
       new Promise<never>((_, reject) => s.addEventListener('abort', () => reject(new Error('x'))));
     expect(
-      await decideFirstRunRoute({ userId: 'u1', listAgents, signal: signal(), timeoutMs: 5 }),
+      await decideFirstRunRoute({
+        userId: 'u1',
+        loadSaved: none,
+        listAgents,
+        signal: signal(),
+        timeoutMs: 5,
+      }),
     ).toBe('agents');
+  });
+
+  it('a saved list with agents opens Agents at once, remembered, with no fetch', async () => {
+    const listAgents = vi.fn(() => Promise.resolve([]));
+    const loadSaved = () => Promise.resolve([{ id: 'a' }]);
+    expect(
+      await decideFirstRunRoute({ userId: 'u1', loadSaved, listAgents, signal: signal() }),
+    ).toBe('agents');
+    expect(listAgents).not.toHaveBeenCalled();
+    expect(seenInProcess('u1')).toBe(true);
+  });
+
+  it('no server to ask opens Agents, not first run', async () => {
+    expect(
+      await decideFirstRunRoute({
+        userId: 'u1',
+        loadSaved: none,
+        listAgents: undefined,
+        signal: signal(),
+      }),
+    ).toBe('agents');
+    expect(firstRunShownThisRun()).toBe(false);
   });
 });

@@ -8,7 +8,7 @@ import { Screen } from '@/components/Screen';
 import { Waveform } from '@/components/Waveform';
 import { REDESIGN } from '@/config/redesign';
 import { FirstRun } from '@/onboarding/FirstRun';
-import { markOnboardingSeen } from '@/onboarding/state';
+import { firstRunOpened, markOnboardingSeen } from '@/onboarding/state';
 import { microphonePermission } from '@/platform/microphone';
 import { appSplash } from '@/startup/app-splash';
 import { space, type, usePalette } from '@/theme/tokens';
@@ -121,7 +121,13 @@ const Onboarding = REDESIGN ? FirstRun : LegacyOnboarding;
 /** A cold open that starts in first run hands the splash off once this screen has laid out. */
 export default function OnboardingRoute() {
   return (
-    <View style={styles.route} onLayout={() => appSplash.ready()}>
+    <View
+      style={styles.route}
+      onLayout={() => {
+        appSplash.ready();
+        firstRunOpened();
+      }}
+    >
       <Onboarding />
     </View>
   );

@@ -26,6 +26,7 @@ export function StartupWait() {
       <Image
         accessibilityLabel="Twring"
         accessibilityRole="image"
+        fadeDuration={0}
         source={splashIcon}
         style={styles.logo}
         onLoad={() => appSplash.ready()}

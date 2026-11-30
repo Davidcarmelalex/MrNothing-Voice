@@ -1,14 +1,16 @@
 import { registerGlobals } from '@livekit/react-native';
 import { useFonts } from 'expo-font';
-import { DarkTheme, router, Stack, ThemeProvider, useRootNavigationState } from 'expo-router';
+import * as Linking from 'expo-linking';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
-import { LogBox, View } from 'react-native';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { LogBox, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { useAuth } from '@/auth';
+import { agentCache } from '@/agents/agent-cache';
 import { checkAccess, useAccess, useAccessIdentity } from '@/access/store';
 import { twringApi } from '@/api';
 import { StartupWait } from '@/components/StartupWait';
@@ -17,13 +19,20 @@ import { mobileEnv } from '@/config/env';
 import { useSlowStart } from '@/hooks/slow-start';
 import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
-import { decideFirstRunRoute, firstRunUser } from '@/onboarding/state';
+import {
+  decideFirstRunRoute,
+  firstRunOpening,
+  firstRunUser,
+  openFirstRun,
+  subscribeFirstRunOpening,
+} from '@/onboarding/state';
 import { callBackgroundService } from '@/platform/call-service';
 import { useShortcutRouting } from '@/platform/shortcut-routing';
 import { claimShortcutsOwner, clearShortcutsOnAccountChange } from '@/platform/shortcuts';
 import { ringState, useRingCoordinator } from '@/ring/service';
 import { watchServerIdentity } from '@/servers/switching';
 import { appSplash } from '@/startup/app-splash';
+import { isDeepLink, rootGate } from '@/startup/root-gate';
 import { FONT_ASSETS } from '@/theme/fonts';
 import { callPalette } from '@/theme/tokens';
 
@@ -53,6 +62,8 @@ if (!mobileEnv.ok || mobileEnv.env.CORD_ENV !== 'production') {
   setPerfSink((sample) => console.info('[perf]', JSON.stringify(sample)));
 }
 
+const savedAgents = agentCache();
+
 /** Mounted with the navigator, after the startup wait: a shortcut tap can only navigate then. */
 function ShortcutRouting() {
   useShortcutRouting();
@@ -75,43 +86,63 @@ function RootLayout() {
   const member = signedIn && sameAccount && access.status === 'member';
   const accessPending =
     signedIn && (!sameAccount || access.status === 'unknown' || access.status === 'checking');
-  // First run is decided here while the splash is held, so a new person never sees Agents first.
-  const firstRunFor = member ? firstRunUser(auth) : undefined;
-  const [firstRun, setFirstRun] = useState<
-    { userId: string; route: 'onboarding' | 'agents' } | undefined
-  >(undefined);
-  // Only the cold open waits for it; after that a new sign-in is sent on from Agents' place.
-  const [shown, setShown] = useState(false);
-  const firstRunPending =
-    REDESIGN && !shown && firstRunFor !== undefined && firstRun?.userId !== firstRunFor;
-  const waiting = loading || accessPending || !fontsReady || firstRunPending;
-  // A slow first open shows StartupWait, drawn to match the splash; it hands off when laid out.
-  const slow = useSlowStart(REDESIGN && waiting);
-
+  // The link the app was opened with: a screen link skips first run on this cold start.
+  const [opened, setOpened] = useState<{ deepLink: boolean } | undefined>(undefined);
   useEffect(() => {
-    if (!REDESIGN || firstRunFor === undefined) return;
+    let live = true;
+    void Linking.getInitialURL()
+      .catch(() => null)
+      .then((url) => {
+        if (live) setOpened({ deepLink: isDeepLink(url) });
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  // Only the first account into the app on this cold start goes where the link points.
+  const [linkUsed, setLinkUsed] = useState(false);
+  const deepLink = opened?.deepLink === true && !linkUsed;
+
+  // First run is decided here before the member app mounts, on every entry into it, so a new
+  // person opens straight on first run and Agents is never drawn for them.
+  const firstRunFor = member ? firstRunUser(auth) : undefined;
+  const [decidedFor, setDecidedFor] = useState<string | undefined>(undefined);
+  const opening = useSyncExternalStore(subscribeFirstRunOpening, firstRunOpening);
+  useEffect(() => {
+    if (firstRunFor === undefined || decidedFor === firstRunFor || opened === undefined) return;
     const controller = new AbortController();
-    void decideFirstRunRoute({
-      userId: firstRunFor,
-      listAgents: (signal) => twringApi()?.listAgents(signal) ?? Promise.resolve([]),
-      signal: controller.signal,
-    }).then((route) => {
-      if (!controller.signal.aborted) setFirstRun({ userId: firstRunFor, route });
+    // A screen link opens that screen; first run waits for the next open.
+    const decided = deepLink
+      ? Promise.resolve('agents' as const)
+      : decideFirstRunRoute({
+          userId: firstRunFor,
+          loadSaved: () => savedAgents.load(),
+          listAgents: twringApi()?.listAgents.bind(twringApi()),
+          signal: controller.signal,
+        });
+    void decided.then((route) => {
+      if (controller.signal.aborted) return;
+      if (deepLink) setLinkUsed(true);
+      if (route === 'onboarding') openFirstRun(firstRunFor);
+      setDecidedFor(firstRunFor);
     });
     return () => controller.abort();
-  }, [firstRunFor]);
+  }, [firstRunFor, decidedFor, opened, deepLink]);
 
-  // First run replaces Agents before the splash leaves; the onboarding screen then hands off.
-  const navigationReady = useRootNavigationState()?.key !== undefined;
-  const firstRunHere =
-    firstRun !== undefined && firstRun.userId === firstRunFor && firstRun.route === 'onboarding';
-  const toOnboarding = !waiting && navigationReady && firstRunHere;
-  const sentToOnboarding = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!toOnboarding || sentToOnboarding.current === firstRunFor) return;
-    sentToOnboarding.current = firstRunFor;
-    router.replace('/onboarding');
-  }, [toOnboarding, firstRunFor]);
+  const gateInput = {
+    loading,
+    accessPending,
+    fontsReady,
+    linkKnown: opened !== undefined,
+    member,
+    firstRunDecided: decidedFor === firstRunFor,
+    deepLink,
+    redesign: REDESIGN,
+  };
+  const waiting = rootGate({ ...gateInput, slow: false }) !== 'app';
+  // A slow first open shows StartupWait, drawn to match the splash; it hands off when laid out.
+  const slow = useSlowStart(waiting);
+  const gate = rootGate({ ...gateInput, slow });
 
   useEffect(() => {
     void checkAccess(auth);
@@ -161,7 +192,8 @@ function RootLayout() {
   const full = signedIn && sameAccount && access.status === 'full';
   useRingCoordinator(ringState({ loading, signedIn, member, full }));
 
-  if (waiting) return slow ? <StartupWait /> : null;
+  if (gate === 'startup-wait') return <StartupWait />;
+  if (gate === 'nothing') return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
@@ -169,9 +201,8 @@ function RootLayout() {
           <View
             style={{ flex: 1 }}
             onLayout={() => {
-              setShown(true);
-              // Going to first run: the onboarding screen hands off once it has laid out.
-              if (!firstRunHere) appSplash.ready();
+              // Opening on first run: the onboarding screen hands off once it has laid out.
+              if (firstRunOpening() === undefined) appSplash.ready();
             }}
           >
             <ShortcutRouting />
@@ -183,7 +214,14 @@ function RootLayout() {
         */}
               <Stack.Protected guard={member}>
                 <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+                {/* Opened straight on first run, it is the first screen: no slide in. */}
+                <Stack.Screen
+                  name="onboarding"
+                  options={{
+                    gestureEnabled: false,
+                    ...(opening !== undefined && { animation: 'none' }),
+                  }}
+                />
                 <Stack.Screen name="connect" />
                 <Stack.Screen name="dev-components" />
                 <Stack.Screen name="agents/[id]/index" />
@@ -237,6 +275,12 @@ function RootLayout() {
               <Stack.Screen name="pair" />
               <Stack.Screen name="privacy" />
             </Stack>
+            {/* Until first run has laid out, the splash picture stays over the app. */}
+            {REDESIGN && opening !== undefined && (
+              <View style={StyleSheet.absoluteFill}>
+                <StartupWait />
+              </View>
+            )}
           </View>
           <StatusBar style="light" />
         </ThemeProvider>

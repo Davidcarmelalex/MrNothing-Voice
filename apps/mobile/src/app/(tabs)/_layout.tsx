@@ -1,8 +1,10 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
+import { useSyncExternalStore } from 'react';
 import type { ColorValue } from 'react-native';
 
 import { totalUnread } from '@/agents/order';
 import { Icon, type IconName } from '@/components/Icon';
+import { firstRunOpening, subscribeFirstRunOpening } from '@/onboarding/state';
 import { useUnseenMissed } from '@/ring/use-missed';
 import { useChatList } from '@/threads/chats';
 import { usePalette } from '@/theme/tokens';
@@ -12,11 +14,14 @@ export default function TabsLayout() {
   const { threads } = useChatList();
   const unread = totalUnread(threads);
   const { count: missedCount } = useUnseenMissed();
+  // Opening straight on first run: the tabs are never drawn first (spec 5.3).
+  const opening = useSyncExternalStore(subscribeFirstRunOpening, firstRunOpening);
   const icon = (name: IconName) =>
     function TabIcon({ color, size }: { color: ColorValue; size: number }) {
       return <Icon name={name} color={String(color)} size={size} />;
     };
 
+  if (opening !== undefined) return <Redirect href="/onboarding" />;
   return (
     <Tabs
       screenOptions={{
