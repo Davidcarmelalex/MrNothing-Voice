@@ -261,6 +261,7 @@ describe('loadGatewayEnv', () => {
       WAITLIST_ALLOWED_ORIGINS: ['https://twring.com', 'https://www.twring.com'],
       AUTH_MODE: 'dev',
       CALLS_ENABLED: true,
+      DEMO_LINE_ENABLED: true,
       CALL_MAX_CONCURRENT: 4,
       CALL_MAX_DURATION_S: 1800,
       CALL_TOKEN_TTL_S: 600,
@@ -478,6 +479,13 @@ describe('loadGatewayEnv', () => {
     expect(loadGatewayEnv(gatewayEnvFixture({ CALLS_ENABLED: 'false' })).CALLS_ENABLED).toBe(false);
     expect(loadGatewayEnv(gatewayEnvFixture({ CALLS_ENABLED: '1' })).CALLS_ENABLED).toBe(true);
     expect(() => loadGatewayEnv(gatewayEnvFixture({ CALLS_ENABLED: 'yes' }))).toThrow(ConfigError);
+  });
+
+  it('keeps the demo line on by default and switches it off with false', () => {
+    expect(loadGatewayEnv(gatewayEnvFixture()).DEMO_LINE_ENABLED).toBe(true);
+    expect(
+      loadGatewayEnv(gatewayEnvFixture({ DEMO_LINE_ENABLED: 'false' })).DEMO_LINE_ENABLED,
+    ).toBe(false);
   });
 
   it('turns presence cues on by default and off only on request (ADR-028)', () => {

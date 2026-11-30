@@ -15,6 +15,8 @@ export const TEST_RING_AGENT_NAME = 'Twring test';
  * is a demo. Twring never calls an agent's tools (rule 2); this agent has none.
  */
 export interface DemoLine {
+  /** DEMO_LINE_ENABLED. Off refuses demo calls; test-ring calls still start. */
+  enabled: boolean;
   /** Demo calls per account per UTC day (DEMO_CALLS_PER_DAY); test-ring calls are not counted. */
   limits: Pick<DailyLimits, 'admit' | 'refund'>;
 }

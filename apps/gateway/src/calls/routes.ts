@@ -220,8 +220,9 @@ export function registerCallRoutes(app: FastifyInstance, options: CallRoutesOpti
   const start: CallStarter = async (request, reply, agentId, extras, onRefused) => {
     const demo = await admitDemo(request, reply, agentId, extras);
     if (demo === 'refused') {
-      onRefused?.('demo_limit_reached');
-      await options.refusals?.count('demo_limit_reached').catch(() => undefined);
+      const code = refusals.get(reply) ?? 'demo_limit_reached';
+      onRefused?.(code);
+      await options.refusals?.count(code).catch(() => undefined);
       return undefined;
     }
     let created: CreateCallResponse | undefined;
@@ -255,6 +256,16 @@ export function registerCallRoutes(app: FastifyInstance, options: CallRoutesOpti
     const line = options.demoLine;
     if (line === undefined || agentId !== DEMO_AGENT_ID || isTestRingCall(extras)) {
       return undefined;
+    }
+    if (!line.enabled) {
+      refusals.set(reply, 'demo_unavailable');
+      sendError(
+        reply,
+        404,
+        'demo_unavailable',
+        'The demo line is not available right now. Connect your own agent to call it.',
+      );
+      return 'refused';
     }
     const userId = userFor(request);
     let admission: Admission;

@@ -1,4 +1,4 @@
-import type { ErrorResponse, MeUsageResponse } from '@twring/contracts';
+import { DEMO_CALLS_PER_DAY, type ErrorResponse, type MeUsageResponse } from '@twring/contracts';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { devUserResolver, type UserResolver } from '../auth';
@@ -7,6 +7,8 @@ import { FixedWindowLimiter, rateKey } from '../rate-limit';
 
 export interface UsageRoutesOptions {
   dailyLimits: DailyLimits;
+  /** The built-in demo line, when this server has one; its counts go in the `demo` block. */
+  demoLine?: { enabled: boolean; limits: Pick<DailyLimits, 'usage'> };
   userFor?: UserResolver;
   readRatePerMinute?: number;
 }
@@ -30,6 +32,20 @@ export function registerUsageRoutes(app: FastifyInstance, options: UsageRoutesOp
       };
       return reply.code(429).send(body);
     }
-    return options.dailyLimits.usage(userFor(request));
+    const userId = userFor(request);
+    const usage = await options.dailyLimits.usage(userId);
+    const line = options.demoLine;
+    if (line === undefined) return usage;
+    const demo = await line.limits.usage(userId);
+    return {
+      ...usage,
+      demo: {
+        enabled: line.enabled,
+        calls_used: demo.calls_used,
+        // The demo counter always has a calls cap (DEMO_CALLS_PER_DAY).
+        calls_allowed: demo.calls_allowed ?? DEMO_CALLS_PER_DAY,
+        resets_at: demo.resets_at,
+      },
+    };
   });
 }
