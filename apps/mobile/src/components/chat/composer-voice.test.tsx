@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(() => Promise.resolve()),
   stop: vi.fn(() => Promise.resolve()),
   permission: vi.fn(() => Promise.resolve({ granted: true })),
+  focus: undefined as undefined | (() => undefined | (() => void)),
 }));
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactModule>();
@@ -38,7 +39,11 @@ vi.mock('react', async (importOriginal) => {
     },
   };
 });
-vi.mock('expo-router', () => ({ useFocusEffect: () => undefined }));
+vi.mock('expo-router', () => ({
+  useFocusEffect: (effect: () => undefined | (() => void)) => {
+    mocks.focus = effect;
+  },
+}));
 vi.mock('react-native', () => ({
   Animated: { Value: class {}, View: 'AnimatedView' },
   StyleSheet: { create: (styles: unknown) => styles },
@@ -208,5 +213,23 @@ describe('starting a voice note (TWRING-APP-8)', () => {
     await flush();
     expect(mocks.record).toHaveBeenCalledTimes(2);
     expect(mocks.prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaving the chat while a note is still starting records nothing', async () => {
+    realisticRecorder();
+    mic(render(false))();
+    // The screen loses focus before the permission and audio setup finish.
+    mocks.focus?.()?.();
+    await flush();
+    await flush();
+    await flush();
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(noteOf(render(false))).toEqual([]);
+    // Back on the chat, the next tap records as normal.
+    mic(render(false))();
+    await flush();
+    await flush();
+    await flush();
+    expect(mocks.record).toHaveBeenCalledOnce();
   });
 });
