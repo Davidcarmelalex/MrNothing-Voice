@@ -105,8 +105,6 @@ export function RingSettings({
   const permissions = usePermissions();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [form, setForm] = useState<RingSettingsForm | undefined>(undefined);
-  const [pending, setPending] = useState<ReadonlySet<SaveField>>(new Set());
-  const saving = pending.size > 0;
   const [saveError, setSaveError] = useState<SaveFailure<ErrorCopy>>();
   const [resultSheet, setResultSheet] = useState(false);
   const [invalid, setInvalid] = useState<'start' | 'end' | undefined>(undefined);
@@ -158,7 +156,9 @@ export function RingSettings({
   useEffect(() => {
     queueRef.current = createSaveQueue({
       run: (next) => runRef.current(next),
-      onPending: setPending,
+      // Nothing on screen waits on a save: the switch already shows its new state, a failure
+      // shows the error line, and a spinner here pushed the rows below it down and back up.
+      onPending: () => undefined,
       onSettled: (outcome, fields, sent) => {
         if (outcome === undefined) return;
         const settled = outcome.ok
@@ -291,15 +291,11 @@ export function RingSettings({
               <SettingsRow
                 label="When work finishes after a call"
                 value={form.afterCallResult === 'message' ? 'Send a message' : 'Ring me'}
-                onPress={
-                  saving
-                    ? undefined
-                    : () => {
-                        // Read the latest first so a choice never overwrites a newer one unseen.
-                        fetchSettings();
-                        setResultSheet(true);
-                      }
-                }
+                onPress={() => {
+                  // Read the latest first so a choice never overwrites a newer one unseen.
+                  fetchSettings();
+                  setResultSheet(true);
+                }}
               />
               <Text style={[type.caption, styles.explainer, { color: palette.textSecondary }]}>
                 Your agent's answer is always saved in the chat.
@@ -347,7 +343,7 @@ export function RingSettings({
                 label="Call transcripts in chat"
                 hint="After each call, what you and your agent said appears on the call in its chat. Not in private chats."
                 value={form.callTranscripts ?? false}
-                disabled={pending.has('callTranscripts')}
+                disabled={false}
                 onChange={(callTranscripts) =>
                   save({ ...form, callTranscripts }, 'callTranscripts')
                 }
@@ -358,7 +354,7 @@ export function RingSettings({
               label="Do not disturb"
               hint="Agents cannot ring you. You can still call them."
               value={form.dnd}
-              disabled={pending.has('dnd')}
+              disabled={false}
               onChange={(dnd) => save({ ...form, dnd }, 'dnd')}
             />
           )}
@@ -367,7 +363,7 @@ export function RingSettings({
               label="Quiet hours"
               hint={`No rings between these times (${deviceTimeZone()}).`}
               value={form.quietEnabled}
-              disabled={pending.has('quietEnabled')}
+              disabled={false}
               onChange={(quietEnabled) => save({ ...form, quietEnabled }, 'quietEnabled')}
             />
           )}
@@ -399,9 +395,6 @@ export function RingSettings({
             <Text accessibilityRole="alert" style={[type.caption, { color: palette.danger }]}>
               Use 24-hour time, like 22:00 or 07:30.
             </Text>
-          )}
-          {saving && (
-            <ActivityIndicator accessibilityLabel="Saving" color={palette.textSecondary} />
           )}
           {saveError !== undefined && (
             <ErrorNotice

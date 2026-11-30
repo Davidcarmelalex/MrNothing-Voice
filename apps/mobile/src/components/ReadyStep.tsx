@@ -93,7 +93,7 @@ export function ReadyStep({
       <View style={styles.identity}>
         {agent !== undefined && <Avatar id={agent.id} name={agent.name} size={72} online />}
         <Text accessibilityRole="header" style={[type.screenTitle, { color: palette.textPrimary }]}>
-          {`${name} is connected`}
+          {`${name.trim() === '' ? 'Your agent' : name.trim()} is connected`}
         </Text>
         <Text style={[type.body, { color: palette.textSecondary }]}>
           {agent !== undefined

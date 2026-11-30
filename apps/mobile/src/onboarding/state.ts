@@ -7,8 +7,6 @@ const SEEN_KEY = 'twring.onboarding_seen';
 let seen = false;
 /** In this app process: Agents already sent the person to first run once. */
 let shownThisRun = false;
-/** The account whose first run is done on this phone, as last read or written. */
-let seenFor: string | undefined;
 
 export function onboardingSeen(): boolean {
   return seen;
@@ -38,31 +36,75 @@ export function seenForUser(
   return loaded !== undefined && loaded.userId === userId ? loaded.value : undefined;
 }
 
+/** At most this many accounts are remembered as done with first run on one phone. */
+export const SEEN_ACCOUNTS_MAX = 8;
+
+/** Accounts whose first run is done on this phone, as last read or written in this process. */
+const seenAccounts = new Set<string>();
+/** Writes run one after another, so two quick remembers never drop an account. */
+let writes: Promise<void> = Promise.resolve();
+
+/** The stored list; an older build stored one bare account id. */
+export function parseSeenAccounts(stored: string | null): string[] {
+  if (stored === null || stored === '') return [];
+  try {
+    const value: unknown = JSON.parse(stored);
+    if (Array.isArray(value))
+      return value
+        .filter((item): item is string => typeof item === 'string' && item !== '')
+        .slice(0, SEEN_ACCOUNTS_MAX);
+  } catch {
+    // Not JSON: the old one-id format.
+  }
+  return [stored];
+}
+
+export function withSeenAccount(list: readonly string[], userId: string): string[] {
+  return [userId, ...list.filter((id) => id !== userId)].slice(0, SEEN_ACCOUNTS_MAX);
+}
+
 export async function loadOnboardingSeen(userId: string): Promise<boolean> {
-  if (seenFor === userId) return true;
+  if (seenAccounts.has(userId)) return true;
   const stored = await secureStore.getItemAsync(SEEN_KEY).catch(() => null);
-  if (stored === userId) seenFor = userId;
-  return stored === userId;
+  parseSeenAccounts(stored).forEach((id) => seenAccounts.add(id));
+  return seenAccounts.has(userId);
 }
 
 /** First run is done for this account: Ready reached, the demo finished, or left on purpose. */
 export function rememberOnboardingSeen(userId: string): void {
-  if (seenFor === userId) return;
+  if (seenAccounts.has(userId)) return;
   seen = true;
-  seenFor = userId;
-  void secureStore.setItemAsync(SEEN_KEY, userId).catch(() => undefined);
+  seenAccounts.add(userId);
+  writes = writes.then(async () => {
+    // A failed read is not an empty list: writing then would drop the other accounts' entries.
+    // This process still counts the account as done.
+    let stored: string | null;
+    try {
+      stored = await secureStore.getItemAsync(SEEN_KEY);
+    } catch {
+      return;
+    }
+    const next = withSeenAccount(parseSeenAccounts(stored), userId);
+    await secureStore.setItemAsync(SEEN_KEY, JSON.stringify(next)).catch(() => undefined);
+  });
+}
+
+/** Test only: resolves when every remembered account has been written (or failed to). */
+export function onboardingWritesSettled(): Promise<void> {
+  return writes;
 }
 
 /** First run is already known done for this account in this app process. */
 export function seenInProcess(userId: string): boolean {
-  return seenFor === userId;
+  return seenAccounts.has(userId);
 }
 
 /** Test only: module state leaks between tests. */
 export function resetOnboardingStateForTests(): void {
   seen = false;
   shownThisRun = false;
-  seenFor = undefined;
+  seenAccounts.clear();
+  writes = Promise.resolve();
 }
 
 export function noteFirstRunShown(): void {

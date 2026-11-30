@@ -3,7 +3,7 @@ import { useFonts } from 'expo-font';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LogBox, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -17,6 +17,8 @@ import { useSlowStart } from '@/hooks/slow-start';
 import { setPerfSink, startupDone, startupMark } from '@/observability/perf';
 import { initSentry, setCrashUser, wrapRoot } from '@/observability/sentry';
 import { callBackgroundService } from '@/platform/call-service';
+import { useShortcutRouting } from '@/platform/shortcut-routing';
+import { claimShortcutsOwner, clearShortcutsOnAccountChange } from '@/platform/shortcuts';
 import { ringState, useRingCoordinator } from '@/ring/service';
 import { watchServerIdentity } from '@/servers/switching';
 import { FONT_ASSETS } from '@/theme/fonts';
@@ -45,6 +47,12 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 // keeps them in memory only.
 if (!mobileEnv.ok || mobileEnv.env.CORD_ENV !== 'production') {
   setPerfSink((sample) => console.info('[perf]', JSON.stringify(sample)));
+}
+
+/** Mounted with the navigator, after the startup wait: a shortcut tap can only navigate then. */
+function ShortcutRouting() {
+  useShortcutRouting();
+  return null;
 }
 
 function RootLayout() {
@@ -103,6 +111,14 @@ function RootLayout() {
   // Crash reports carry only a hash of the signed-in user.
   const userId = auth.status === 'signed_in' ? auth.userId : undefined;
   useEffect(() => setCrashUser(userId), [userId]);
+  const lastUserId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    clearShortcutsOnAccountChange(lastUserId.current, userId);
+    if (userId !== undefined) {
+      lastUserId.current = userId;
+      claimShortcutsOwner(userId);
+    }
+  }, [userId]);
 
   // Agents can ring this phone while a member is signed in. Signed out or while Twring is full, they
   // cannot; while sign-in or access is still read, the last account stays as it is.
@@ -115,6 +131,7 @@ function RootLayout() {
       <KeyboardProvider>
         <ThemeProvider value={DarkTheme}>
           <View style={{ flex: 1 }}>
+            <ShortcutRouting />
             <Stack screenOptions={{ headerShown: false }}>
               {/*
           Every app screen is listed here: a screen left out would be reachable while signed out.
@@ -130,6 +147,7 @@ function RootLayout() {
                 <Stack.Screen name="agents/[id]/edit" />
                 <Stack.Screen name="agents/[id]/connection" />
                 <Stack.Screen name="chats/[agentId]" />
+                <Stack.Screen name="shortcut" />
                 <Stack.Screen name="settings/connected-apps" />
                 <Stack.Screen name="settings/feedback" />
                 <Stack.Screen name="settings/voice-accounts" />

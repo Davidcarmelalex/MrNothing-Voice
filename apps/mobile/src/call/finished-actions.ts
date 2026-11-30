@@ -15,6 +15,8 @@ export function finishedActions(input: {
   failed: boolean;
   retryable: boolean;
   demo: boolean;
+  /** A call that connected and then dropped: "Call lost". */
+  lost: boolean;
 }): FinishedAction[] {
   if (input.needsSettings) {
     return [{ kind: 'primary', label: 'Open Settings', does: 'settings' }, done];
@@ -22,9 +24,20 @@ export function finishedActions(input: {
   if (input.demo) {
     return [{ kind: 'primary', label: 'Connect your own agent', does: 'connect' }, done];
   }
+  if (input.lost && input.retryable) {
+    return [{ kind: 'primary', label: 'Call again', does: 'retry' }, done];
+  }
   if (input.failed && input.retryable) {
     return [{ kind: 'primary', label: 'Try again', does: 'retry' }, done];
   }
   if (input.failed) return [done];
   return [{ kind: 'primary', label: 'Call again', does: 'retry' }, done];
+}
+
+/**
+ * Where leaving a finished call goes. The demo call was opened from first run; once it connected,
+ * first run is done, so Back and Done end on Agents instead of popping back to Step 1.
+ */
+export function finishedCallExit(input: { demo: boolean; connected: boolean }): 'back' | 'agents' {
+  return input.demo && input.connected ? 'agents' : 'back';
 }

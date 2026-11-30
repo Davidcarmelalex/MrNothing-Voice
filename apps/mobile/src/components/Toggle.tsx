@@ -1,11 +1,6 @@
-import { useEffect } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import { useEffect, useState } from 'react';
+import { Animated, Easing, Pressable, StyleSheet } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { usePalette, radius, callPalette } from '@/theme/tokens';
 
@@ -19,15 +14,29 @@ interface Props {
   accessibilityLabel: string;
 }
 
+/**
+ * The knob slides on the native driver: the UI thread runs the whole slide, so a re-render or a
+ * save finishing mid-slide cannot hold it back or make it jump (seen on Android with Reanimated).
+ */
 export function Toggle({ value, onValueChange, disabled, accessibilityLabel }: Props) {
   const palette = usePalette();
   const reducedMotion = useReducedMotion();
-  const position = useSharedValue(value ? KNOB_TRAVEL : 0);
+  const [position] = useState(() => new Animated.Value(value ? KNOB_TRAVEL : 0));
   useEffect(() => {
     const target = value ? KNOB_TRAVEL : 0;
-    position.value = reducedMotion ? target : withTiming(target, { duration: 200 });
+    if (reducedMotion) {
+      position.setValue(target);
+      return undefined;
+    }
+    const slide = Animated.timing(position, {
+      toValue: target,
+      duration: 200,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    slide.start();
+    return () => slide.stop();
   }, [position, reducedMotion, value]);
-  const knob = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }));
   return (
     <Pressable
       accessibilityRole="switch"
@@ -44,7 +53,7 @@ export function Toggle({ value, onValueChange, disabled, accessibilityLabel }: P
         },
       ]}
     >
-      <Animated.View style={[styles.knob, knob]} />
+      <Animated.View style={[styles.knob, { transform: [{ translateX: position }] }]} />
     </Pressable>
   );
 }

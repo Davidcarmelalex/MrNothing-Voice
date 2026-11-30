@@ -50,9 +50,11 @@ export function createTestRing(deps: {
   setTimer(fn: () => void, ms: number): () => void;
 }) {
   let state: TestRingState = { kind: 'idle' };
-  let disposed = false;
+  let released = false;
+  // Bumped on release and attach: a send from an earlier life of the screen cannot answer for this one.
+  let generation = 0;
   let clearHint: (() => void) | undefined;
-  const controller = new AbortController();
+  let controller = new AbortController();
   const listeners = new Set<() => void>();
   const set = (next: TestRingState) => {
     state = next;
@@ -67,26 +69,44 @@ export function createTestRing(deps: {
     },
     state: () => state,
     start: async () => {
-      if (disposed || state.kind === 'sending') return;
+      if (released || state.kind === 'sending') return;
       clearHint?.();
       clearHint = undefined;
       set({ kind: 'sending' });
+      const mine = generation;
       try {
         await deps.send(controller.signal);
-        if (disposed) return;
+        if (released || mine !== generation) return;
         set({ kind: 'sent', hint: false });
         clearHint = deps.setTimer(() => {
-          if (!disposed) set({ kind: 'sent', hint: true });
+          if (!released && mine === generation) set({ kind: 'sent', hint: true });
         }, TEST_RING_HINT_AFTER_MS);
       } catch (error) {
-        if (!disposed) set({ kind: 'failed', copy: testRingErrorCopy(error) });
+        if (!released && mine === generation)
+          set({ kind: 'failed', copy: testRingErrorCopy(error) });
       }
     },
-    dispose: () => {
-      disposed = true;
+    /** The screen is back (a remount): live again, with a fresh signal. */
+    attach: () => {
+      if (!released) return;
+      released = false;
+      generation += 1;
+      controller = new AbortController();
+    },
+    /** The screen went: no timer or late answer outlives it. Listeners unsubscribe themselves. */
+    release: () => {
+      released = true;
+      generation += 1;
       clearHint?.();
+      clearHint = undefined;
       controller.abort();
-      listeners.clear();
+      if (state.kind === 'sending') set({ kind: 'idle' });
+    },
+    dispose: () => {
+      released = true;
+      clearHint?.();
+      clearHint = undefined;
+      controller.abort();
     },
   };
 }

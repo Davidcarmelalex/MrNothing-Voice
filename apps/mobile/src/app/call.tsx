@@ -57,7 +57,9 @@ import {
   useCallView,
 } from '@/call/session';
 import { INTERRUPTION_NOTICE } from '@/call/call-interruption';
-import { finishedActions, type FinishedAction } from '@/call/finished-actions';
+import { callTitle, lostCall, RECONNECTING_DETAIL } from '@/call/live-copy';
+import { finishedActions, finishedCallExit, type FinishedAction } from '@/call/finished-actions';
+import { createFeedbackSender } from '@/call/feedback-draft';
 import { activeWave, hearingLabel, ringKey } from '@/call/portrait';
 import { callLook, waveIntensity } from '@/call/wave';
 import { ApprovalCard } from '@/components/ApprovalCard';
@@ -72,12 +74,12 @@ import { ConnectionPill } from '@/components/ConnectionPill';
 import { playCallFeedback } from '@/platform/haptics';
 import { GhostButton } from '@/components/GhostButton';
 import { Icon, type IconName } from '@/components/Icon';
+import { NoticeLine } from '@/components/NoticeLine';
 import { OfflineHelp } from '@/components/OfflineHelp';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Sheet } from '@/components/Sheet';
 import { Waveform } from '@/components/Waveform';
 import { showAudioRoutePicker } from '@/platform/audio-route';
-import { REDESIGN } from '@/config/redesign';
 import {
   clearDemoFromFirstRun,
   connectParamsAfterDemo,
@@ -85,6 +87,7 @@ import {
 } from '@/onboarding/first-run';
 import { firstRunUser, rememberOnboardingSeen } from '@/onboarding/state';
 import { ringPlatform } from '@/platform/ring';
+import { publishRecentShortcuts, shortcutsGeneration } from '@/platform/shortcuts';
 import { connectionPill } from '@/theme/call-visuals';
 import { callPalette as palette, space, type } from '@/theme/tokens';
 import { useTimeLeftNotice } from '@/usage/useTimeLeftNotice';
@@ -100,7 +103,7 @@ function useNow(enabled: boolean, ms = 1000): number {
 }
 
 function detailText(state: CallState): string | undefined {
-  if (state.status === 'RECONNECTING') return 'Your call will pick up where it left off.';
+  if (state.status === 'RECONNECTING') return RECONNECTING_DETAIL;
   return activityText(state);
 }
 
@@ -109,6 +112,13 @@ function close() {
   ringPlatform.setShowWhenLocked(false);
   if (router.canGoBack()) router.back();
   else router.replace('/');
+}
+
+function closeToAgents() {
+  callController()?.reset();
+  ringPlatform.setShowWhenLocked(false);
+  clearDemoFromFirstRun();
+  router.replace('/');
 }
 
 function minimize() {
@@ -396,7 +406,7 @@ function ActiveCall({
                 borderColor: ringColor,
                 // Hex colours only: the working and connecting greys are rgba and never glow.
                 boxShadow:
-                  live && !reducedMotion && ringColor.startsWith('#')
+                  live && !reducedMotion && status !== 'RECONNECTING' && ringColor.startsWith('#')
                     ? `0 0 24px ${ringColor}55`
                     : undefined,
               },
@@ -455,7 +465,14 @@ function ActiveCall({
               width={waveWidth}
               height={waveHeight}
               mode={wave.mode}
+              animated={status !== 'RECONNECTING'}
             />
+          )}
+        </View>
+
+        <View style={{ minHeight: 24 * fontScale, justifyContent: 'center' }}>
+          {view.notice !== undefined && (
+            <NoticeLine text={noticeText(view.notice)} tone="warning" />
           )}
         </View>
 
@@ -485,11 +502,6 @@ function ActiveCall({
                 >
                   {captionTail(view.reply.text, REPLY_TAIL_CHARS)}
                   {status === 'AGENT_SPEAKING' && !reducedMotion && <Caret />}
-                </Text>
-              )}
-              {view.notice !== undefined && (
-                <Text accessibilityRole="alert" style={[type.caption, styles.notice]}>
-                  {noticeText(view.notice)}
                 </Text>
               )}
             </View>
@@ -627,6 +639,8 @@ function FinishedCall({
   retry,
   protocol,
   demo,
+  leave,
+  onLeaveRef,
 }: {
   view: CallView;
   title: string;
@@ -636,8 +650,37 @@ function FinishedCall({
   protocol?: AgentProtocol;
   /** The Twring demo line: leads on to connecting your own agent (redesign only). */
   demo: boolean;
+  /** Leaves the finished call: back one step, or to Agents once the demo connected. */
+  leave: () => void;
+  /** Lets the screen's hardware Back send the rating before it leaves. */
+  onLeaveRef: { current: (() => void) | undefined };
 }) {
   const { call } = view;
+  const callId = 'callId' in call ? call.callId : undefined;
+  const [sender] = useState(() =>
+    createFeedbackSender(async (body) => {
+      const api = twringApi();
+      if (api === undefined || callId === undefined) return;
+      await api.sendCallFeedback(callId, body);
+    }),
+  );
+  useEffect(() => {
+    onLeaveRef.current = () => sender.leave();
+    return () => {
+      onLeaveRef.current = undefined;
+      // Any other unmount (not Back, Close, Retry or Connect) keeps the chosen rating too.
+      sender.leave();
+    };
+  }, [onLeaveRef, sender]);
+  // Every way out sends the rating the person chose, once (nothing if they chose none).
+  const exit = () => {
+    sender.leave();
+    leave();
+  };
+  const again = () => {
+    sender.leave();
+    retry();
+  };
   const duration =
     view.connectedAt !== undefined && view.finishedAt !== undefined
       ? formatDuration(view.finishedAt - view.connectedAt)
@@ -651,24 +694,41 @@ function FinishedCall({
     // Finishing the demo call finishes first run (spec 5.3).
     if (finishedDemo && userId !== undefined) rememberOnboardingSeen(userId);
   }, [finishedDemo, userId]);
+  // A call that connected is now the newest in the history: refresh the icon shortcuts once.
+  const endedCallId =
+    call.status === 'ENDED' && view.connectedAt !== undefined ? call.callId : undefined;
+  useEffect(() => {
+    if (endedCallId === undefined) return;
+    const api = twringApi();
+    if (api === undefined) return;
+    const controller = new AbortController();
+    // A sign-out while this loads clears the shortcuts; a late answer must not put them back.
+    const shortcutsFrom = shortcutsGeneration();
+    void Promise.all([api.history(controller.signal), api.listAgents(controller.signal)])
+      .then(([entries, agents]) => publishRecentShortcuts(entries, agents, shortcutsFrom))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [endedCallId]);
   const actions = finishedActions({
     needsSettings,
     failed: failed !== undefined,
     retryable: failed?.retryable === true,
     demo,
+    lost: lostCall(call, view.connectedAt),
   });
   const run = (does: FinishedAction['does']) => {
     const fromFirstRun = demoFromFirstRun();
+    if (does === 'connect') sender.leave();
     if (does === 'connect' || does === 'close') clearDemoFromFirstRun();
     switch (does) {
       case 'settings':
         void Linking.openSettings();
         return;
       case 'retry':
-        retry();
+        again();
         return;
       case 'close':
-        close();
+        exit();
         return;
       case 'connect':
         callController()?.reset();
@@ -681,10 +741,10 @@ function FinishedCall({
   };
 
   return (
-    // The rating note opens the keyboard: keep Send and Done above it, as the chat screen does.
+    // The rating note opens the keyboard: keep Done above it, as the chat screen does.
     <KeyboardAvoidingView behavior="padding" style={styles.outcomeKeyboard}>
       <View style={styles.topBar}>
-        <CallBackButton onPress={close} />
+        <CallBackButton onPress={exit} />
       </View>
       <ScrollView
         contentContainerStyle={styles.outcomeScrollContent}
@@ -714,7 +774,9 @@ function FinishedCall({
             )}
           </View>
           <Text accessibilityRole="header" style={[type.display, styles.outcomeTitle]}>
-            {statusLabel(call, view.connectedAt) || 'Call ended'}
+            {lostCall(call, view.connectedAt)
+              ? 'Call lost'
+              : statusLabel(call, view.connectedAt) || 'Call ended'}
           </Text>
           {duration !== undefined && (
             <Text
@@ -742,18 +804,20 @@ function FinishedCall({
         </Animated.View>
         {!demo && (
           <>
-            <RingMeWhenDone
-              key={('callId' in call ? call.callId : undefined) ?? 'none'}
-              call={call}
-              connectedAt={view.connectedAt}
-              agent={agent}
-            />
-            <TranscriptToChat
-              key={`transcript-${('callId' in call ? call.callId : undefined) ?? 'none'}`}
-              call={call}
-              connectedAt={view.connectedAt}
-              agent={agent}
-            />
+            <View style={styles.switchRow}>
+              <RingMeWhenDone
+                key={('callId' in call ? call.callId : undefined) ?? 'none'}
+                call={call}
+                connectedAt={view.connectedAt}
+                agent={agent}
+              />
+              <TranscriptToChat
+                key={`transcript-${('callId' in call ? call.callId : undefined) ?? 'none'}`}
+                call={call}
+                connectedAt={view.connectedAt}
+                agent={agent}
+              />
+            </View>
           </>
         )}
         {(call.status === 'ENDED' || call.status === 'FAILED') &&
@@ -761,7 +825,7 @@ function FinishedCall({
           view.connectedAt !== undefined &&
           view.finishedAt !== undefined &&
           view.finishedAt - view.connectedAt >= 5_000 && (
-            <CallFeedback key={call.callId} callId={call.callId} />
+            <CallFeedback key={call.callId} sender={sender} />
           )}
       </ScrollView>
       <View style={styles.actions}>
@@ -800,10 +864,20 @@ export default function CallScreen() {
     );
     return () => controller.abort();
   }, [agentId]);
-  const title =
-    typeof params.name === 'string' && params.name !== '' ? params.name : 'Twring test line';
+  const title = callTitle({
+    agentId,
+    paramName: typeof params.name === 'string' ? params.name : undefined,
+    agentName: agent?.id === agentId ? agent?.name : undefined,
+  });
   const retry = () =>
     void callController()?.start(agentId !== undefined ? { agent_id: agentId } : {}, title);
+
+  const onLeaveRef = useRef<(() => void) | undefined>(undefined);
+  const demo = agentId === DEMO_AGENT_ID;
+  const leave =
+    finishedCallExit({ demo, connected: view.connectedAt !== undefined }) === 'agents'
+      ? closeToAgents
+      : close;
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -811,11 +885,12 @@ export default function CallScreen() {
         minimize();
         return true;
       }
-      close();
+      onLeaveRef.current?.();
+      leave();
       return true;
     });
     return () => subscription.remove();
-  }, [active]);
+  }, [active, leave]);
 
   return (
     <CallScreenFrame style={styles.container} horizontalPadding={space.xl}>
@@ -844,7 +919,9 @@ export default function CallScreen() {
           agent={agent?.id === agentId ? agent : undefined}
           retry={retry}
           protocol={agent?.id === agentId ? agent?.protocol : undefined}
-          demo={REDESIGN && agentId === DEMO_AGENT_ID}
+          demo={demo}
+          leave={leave}
+          onLeaveRef={onLeaveRef}
         />
       )}
     </CallScreenFrame>
@@ -889,7 +966,6 @@ const styles = StyleSheet.create({
     lineHeight: REPLY_LINE_HEIGHT,
     textAlign: 'center',
   },
-  notice: { color: palette.reconnecting, textAlign: 'center' },
   rollUp: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   captionFrame: { alignItems: 'center', justifyContent: 'flex-end', overflow: 'hidden' },
   caption: {
@@ -937,6 +1013,7 @@ const styles = StyleSheet.create({
     gap: space.lg,
     paddingVertical: space.lg,
   },
+  switchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, justifyContent: 'center' },
   outcomeContent: { width: '100%', alignItems: 'center' },
   outcomeAgent: { color: palette.textTertiary, letterSpacing: 1.6 },
   outcomeWave: { width: '100%', height: 40, marginTop: 26, marginBottom: 22 },

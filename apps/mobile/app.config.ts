@@ -191,6 +191,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     plugins: [
       'expo-router',
+      // Long-press shortcuts on the app icon (spec 5.6); dynamic ones need no static icons.
+      'expo-quick-actions',
       'expo-dev-client',
       'expo-font',
       // Sign-in session storage (Keychain / Android Keystore). ADR-021.

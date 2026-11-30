@@ -1,77 +1,45 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import type { CallFeedbackRequest } from '@twring/contracts';
 
-import { twringApi } from '@/api';
-import { apiErrorCopy } from '@/api/errors';
-import { ErrorNotice } from '@/components/ErrorNotice';
+import {
+  EMPTY_DRAFT,
+  showsIssues,
+  withRating,
+  type createFeedbackSender,
+  type FeedbackDraft,
+  type Issue,
+} from '../../call/feedback-draft';
 import { Field } from '@/components/Field';
-import { PrimaryButton } from '@/components/PrimaryButton';
-import { TextButton } from '@/components/TextButton';
 import { useActiveServer } from '@/servers/active';
 import { space, type, usePalette, radius } from '@/theme/tokens';
 
-const issues = [
+const REVEAL_TEXT = 'What went wrong? Choose what applies, or add a note.';
+
+const issues: readonly { label: string; value: Issue }[] = [
   { label: 'Cut me off', value: 'cut_off' },
   { label: 'Misheard me', value: 'misheard' },
   { label: 'Slow replies', value: 'slow' },
-] as const;
-type Issue = (typeof issues)[number]['value'];
+];
 
-export function CallFeedback({ callId }: { callId: string }) {
+/** The rating is kept as you tap and sent when you leave the screen: no Send, no Skip. */
+export function CallFeedback({ sender }: { sender: ReturnType<typeof createFeedbackSender> }) {
   const palette = usePalette();
   const selfhosted = useActiveServer().kind === 'selfhost';
-  const [rating, setRating] = useState<number>();
-  const [selected, setSelected] = useState<Issue[]>([]);
-  const [note, setNote] = useState('');
-  const [state, setState] = useState<'editing' | 'sending' | 'sent' | 'skipped'>('editing');
-  const [error, setError] = useState<unknown>();
-  const attempt = useRef<AbortController | null>(null);
-  useEffect(() => () => attempt.current?.abort(), []);
-  const needsStar = rating === undefined && selected.length > 0;
-  // accessibilityLiveRegion only works on Android; VoiceOver needs an explicit announcement.
-  useEffect(() => {
-    if (needsStar && Platform.OS === 'ios') {
-      AccessibilityInfo.announceForAccessibility('Tap a star to send');
-    }
-  }, [needsStar]);
-
-  const send = async () => {
-    const api = twringApi();
-    if (rating === undefined || state === 'sending') return;
-    if (api === undefined) {
-      setError(new Error('api unavailable'));
-      return;
-    }
-    const controller = new AbortController();
-    attempt.current = controller;
-    setState('sending');
-    setError(undefined);
-    const body: CallFeedbackRequest = {
-      rating,
-      issues: selected,
-      ...(note.trim() && { note: note.trim() }),
-    };
-    try {
-      await api.sendCallFeedback(callId, body, controller.signal);
-      if (!controller.signal.aborted) setState('sent');
-    } catch (failure) {
-      if (!controller.signal.aborted) {
-        setError(failure);
-        setState('editing');
-      }
-    }
+  const [draft, setDraft] = useState<FeedbackDraft>(EMPTY_DRAFT);
+  const change = (next: FeedbackDraft) => {
+    setDraft(next);
+    sender.update(next);
   };
+  const { rating } = draft;
+  const revealed = showsIssues(draft);
+  // Android reads the polite live region below; iOS needs an explicit announcement.
+  useEffect(() => {
+    if (revealed && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(REVEAL_TEXT);
+  }, [revealed]);
 
   // Ratings go to Twring's service; a person's own server has no one to send them to.
-  if (selfhosted || state === 'skipped') return null;
-  if (state === 'sent')
-    return (
-      <Text style={[type.body, { color: palette.textPrimary }]}>
-        Thanks. This helps us improve Twring.
-      </Text>
-    );
+  if (selfhosted) return null;
 
   return (
     <View style={styles.container}>
@@ -85,10 +53,7 @@ export function CallFeedback({ callId }: { callId: string }) {
             accessibilityRole="radio"
             accessibilityLabel={`${star} ${star === 1 ? 'star' : 'stars'}`}
             accessibilityState={{ checked: rating === star }}
-            onPress={() => {
-              setRating(star);
-              if (star === 5) setSelected([]);
-            }}
+            onPress={() => change(withRating(draft, star))}
             style={styles.star}
           >
             <Svg width={32} height={32} viewBox="0 0 24 24" accessible={false}>
@@ -103,73 +68,51 @@ export function CallFeedback({ callId }: { callId: string }) {
           </Pressable>
         ))}
       </View>
-      {/* Shown straight away so people see they can say what went wrong; a star is still needed. */}
-      <View style={styles.container}>
-        <Text style={[type.bodyEmphasis, { color: palette.textPrimary }]}>What went wrong?</Text>
-        <View style={styles.chips}>
-          {issues.map((issue) => {
-            const checked = selected.includes(issue.value);
-            return (
-              <Pressable
-                key={issue.value}
-                accessibilityRole="checkbox"
-                accessibilityLabel={issue.label}
-                accessibilityState={{ checked }}
-                onPress={() =>
-                  setSelected((current) =>
-                    checked
-                      ? current.filter((value) => value !== issue.value)
-                      : [...current, issue.value],
-                  )
-                }
-                style={[
-                  styles.chip,
-                  {
-                    borderColor: checked ? palette.accent : palette.border,
-                    backgroundColor: checked ? palette.surfaceRaised : palette.surface,
-                  },
-                ]}
-              >
-                <Text style={[type.body, { color: palette.textPrimary }]}>{issue.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-      <Field
-        label="Anything else? (optional)"
-        value={note}
-        onChangeText={setNote}
-        maxLength={280}
-      />
-      {error !== undefined && (
-        <ErrorNotice
-          error={{ ...apiErrorCopy(error), retryable: true }}
-          onRetry={() => void send()}
-        />
+      {revealed && (
+        <>
+          <View style={styles.container} accessibilityLiveRegion="polite">
+            <Text style={[type.bodyEmphasis, { color: palette.textPrimary }]}>
+              What went wrong?
+            </Text>
+            <View style={styles.chips}>
+              {issues.map((issue) => {
+                const checked = draft.issues.includes(issue.value);
+                return (
+                  <Pressable
+                    key={issue.value}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={issue.label}
+                    accessibilityState={{ checked }}
+                    onPress={() =>
+                      change({
+                        ...draft,
+                        issues: checked
+                          ? draft.issues.filter((value) => value !== issue.value)
+                          : [...draft.issues, issue.value],
+                      })
+                    }
+                    style={[
+                      styles.chip,
+                      {
+                        borderColor: checked ? palette.accent : palette.border,
+                        backgroundColor: checked ? palette.surfaceRaised : palette.surface,
+                      },
+                    ]}
+                  >
+                    <Text style={[type.body, { color: palette.textPrimary }]}>{issue.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <Field
+            label="Anything else? (optional)"
+            value={draft.note}
+            onChangeText={(note) => change({ ...draft, note })}
+            maxLength={280}
+          />
+        </>
       )}
-      <View style={styles.actions}>
-        {needsStar && (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[type.caption, styles.hint, { color: palette.textSecondary }]}
-          >
-            Tap a star to send
-          </Text>
-        )}
-        <PrimaryButton
-          label="Send"
-          disabled={rating === undefined || state === 'sending'}
-          onPress={() => void send()}
-        />
-        <TextButton
-          label="Skip"
-          onPress={() => {
-            attempt.current?.abort();
-            setState('skipped');
-          }}
-        />
-      </View>
     </View>
   );
 }
@@ -186,6 +129,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.pill,
   },
-  actions: { gap: space.xs },
-  hint: { textAlign: 'center' },
 });
