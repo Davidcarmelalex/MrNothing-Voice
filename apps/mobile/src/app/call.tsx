@@ -660,6 +660,7 @@ function FinishedCall({
   onLeaveRef: { current: (() => void) | undefined };
 }) {
   const { call } = view;
+  const reducedMotion = useReducedMotion();
   const callId = 'callId' in call ? call.callId : undefined;
   const [sender] = useState(() =>
     createFeedbackSender(async (body) => {
@@ -751,103 +752,112 @@ function FinishedCall({
       <View style={styles.topBar}>
         <CallBackButton onPress={exit} />
       </View>
-      <ScrollView
-        contentContainerStyle={styles.outcomeScrollContent}
-        style={styles.outcomeScroll}
-        keyboardShouldPersistTaps="handled"
-        // The rating makes the page a little taller than the screen: no bar sliding at the side.
-        showsVerticalScrollIndicator={false}
+      {/* The whole page arrives at once: no part shows before its heading, and nothing slides. */}
+      <Animated.View
+        entering={reducedMotion ? undefined : FadeIn.duration(180)}
+        style={styles.outcomeBody}
       >
-        <Animated.View
-          entering={FadeIn.duration(220)}
-          accessibilityRole={failed !== undefined ? 'alert' : undefined}
-          style={styles.outcomeContent}
+        <ScrollView
+          contentContainerStyle={styles.outcomeScrollContent}
+          style={styles.outcomeScroll}
+          keyboardShouldPersistTaps="handled"
+          // The rating makes the page a little taller than the screen: no bar sliding at the side.
+          showsVerticalScrollIndicator={false}
         >
-          <Text style={[type.microLabel, styles.outcomeAgent]}>{title.toUpperCase()}</Text>
           <View
-            style={styles.outcomeWave}
-            onLayout={(event) => setWaveWidth(event.nativeEvent.layout.width)}
+            accessibilityRole={failed !== undefined ? 'alert' : undefined}
+            style={styles.outcomeContent}
           >
-            {waveWidth > 0 && (
-              <Waveform
-                color={palette.speaking}
-                intensity={0}
-                width={waveWidth}
-                height={40}
-                mode="flat"
-              />
-            )}
-          </View>
-          <Text accessibilityRole="header" style={[type.display, styles.outcomeTitle]}>
-            {lostCall(call, view.connectedAt)
-              ? 'Call lost'
-              : statusLabel(call, view.connectedAt) || 'Call ended'}
-          </Text>
-          {duration !== undefined && (
-            <Text
-              accessibilityLabel={`Call lasted ${duration}`}
-              style={[type.mono, styles.outcomeDetail]}
-            >{`Call lasted ${duration}`}</Text>
-          )}
-          {failed !== undefined && (
-            <>
-              <Text style={[type.body, styles.outcomeDetail]}>{failed.message}</Text>
-              {!NO_REFERENCE.has(failed.code) && (
-                <Text
-                  selectable
-                  accessibilityLabel={`Reference code ${reference(failed)}`}
-                  style={[type.caption, styles.outcomeCode]}
-                >{`Reference: ${reference(failed)}`}</Text>
-              )}
-              {failed.code === 'AGENT_OFFLINE' && (
-                <OfflineHelp
-                  protocol={protocol ?? 'cord-connector'}
-                  color={palette.textSecondary}
-                  align="center"
+            <Text style={[type.microLabel, styles.outcomeAgent]}>{title.toUpperCase()}</Text>
+            <View
+              style={styles.outcomeWave}
+              onLayout={(event) => setWaveWidth(event.nativeEvent.layout.width)}
+            >
+              {waveWidth > 0 && (
+                <Waveform
+                  color={palette.speaking}
+                  intensity={0}
+                  width={waveWidth}
+                  height={40}
+                  mode="flat"
                 />
               )}
+            </View>
+            <Text accessibilityRole="header" style={[type.display, styles.outcomeTitle]}>
+              {lostCall(call, view.connectedAt)
+                ? 'Call lost'
+                : statusLabel(call, view.connectedAt) || 'Call ended'}
+            </Text>
+            {duration !== undefined && (
+              <Text
+                accessibilityLabel={`Call lasted ${duration}`}
+                style={[type.mono, styles.outcomeDetail]}
+              >{`Call lasted ${duration}`}</Text>
+            )}
+            {failed !== undefined && (
+              <>
+                <Text style={[type.body, styles.outcomeDetail]}>{failed.message}</Text>
+                {!NO_REFERENCE.has(failed.code) && (
+                  <Text
+                    selectable
+                    accessibilityLabel={`Reference code ${reference(failed)}`}
+                    style={[type.caption, styles.outcomeCode]}
+                  >{`Reference: ${reference(failed)}`}</Text>
+                )}
+                {failed.code === 'AGENT_OFFLINE' && (
+                  <OfflineHelp
+                    protocol={protocol ?? 'cord-connector'}
+                    color={palette.textSecondary}
+                    align="center"
+                  />
+                )}
+              </>
+            )}
+          </View>
+          {(call.status === 'ENDED' || call.status === 'FAILED') &&
+            call.callId !== undefined &&
+            view.connectedAt !== undefined &&
+            view.finishedAt !== undefined &&
+            view.finishedAt - view.connectedAt >= 5_000 && (
+              <CallFeedback key={call.callId} sender={sender} />
+            )}
+          {!demo && (
+            <>
+              <View style={styles.switchRow}>
+                <RingMeWhenDone
+                  key={('callId' in call ? call.callId : undefined) ?? 'none'}
+                  call={call}
+                  connectedAt={view.connectedAt}
+                  agent={agent}
+                />
+                <TranscriptToChat
+                  key={`transcript-${('callId' in call ? call.callId : undefined) ?? 'none'}`}
+                  call={call}
+                  connectedAt={view.connectedAt}
+                  agent={agent}
+                />
+              </View>
             </>
           )}
-        </Animated.View>
-        {!demo && (
-          <>
-            <View style={styles.switchRow}>
-              <RingMeWhenDone
-                key={('callId' in call ? call.callId : undefined) ?? 'none'}
-                call={call}
-                connectedAt={view.connectedAt}
-                agent={agent}
+        </ScrollView>
+        <View style={styles.actions}>
+          {actions.map((action) =>
+            action.kind === 'primary' ? (
+              <PrimaryButton
+                key={action.does}
+                label={action.label}
+                onPress={() => run(action.does)}
               />
-              <TranscriptToChat
-                key={`transcript-${('callId' in call ? call.callId : undefined) ?? 'none'}`}
-                call={call}
-                connectedAt={view.connectedAt}
-                agent={agent}
+            ) : (
+              <GhostButton
+                key={action.does}
+                label={action.label}
+                onPress={() => run(action.does)}
               />
-            </View>
-          </>
-        )}
-        {(call.status === 'ENDED' || call.status === 'FAILED') &&
-          call.callId !== undefined &&
-          view.connectedAt !== undefined &&
-          view.finishedAt !== undefined &&
-          view.finishedAt - view.connectedAt >= 5_000 && (
-            <CallFeedback key={call.callId} sender={sender} />
+            ),
           )}
-      </ScrollView>
-      <View style={styles.actions}>
-        {actions.map((action) =>
-          action.kind === 'primary' ? (
-            <PrimaryButton
-              key={action.does}
-              label={action.label}
-              onPress={() => run(action.does)}
-            />
-          ) : (
-            <GhostButton key={action.does} label={action.label} onPress={() => run(action.does)} />
-          ),
-        )}
-      </View>
+        </View>
+      </Animated.View>
     </KeyboardAvoidingView>
   );
 }
@@ -1013,12 +1023,15 @@ const styles = StyleSheet.create({
   outcomeCenter: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   outcomeKeyboard: { flex: 1 },
   outcomeScroll: { flex: 1 },
+  outcomeBody: { flex: 1 },
   outcomeScrollContent: {
     flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'center',
+    // Anchored to the top: the switches load a moment later and must not push the rating around.
+    justifyContent: 'flex-start',
     gap: space.lg,
-    paddingVertical: space.lg,
+    paddingTop: space.xxxl,
+    paddingBottom: space.lg,
   },
   switchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, justifyContent: 'center' },
   outcomeContent: { width: '100%', alignItems: 'center' },

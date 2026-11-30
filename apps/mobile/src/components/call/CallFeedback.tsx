@@ -43,7 +43,10 @@ export function CallFeedback({ sender }: { sender: ReturnType<typeof createFeedb
 
   return (
     <View style={styles.container}>
-      <Text accessibilityRole="header" style={[type.headline, { color: palette.textPrimary }]}>
+      <Text
+        accessibilityRole="header"
+        style={[type.headline, styles.centered, { color: palette.textPrimary }]}
+      >
         How was the call?
       </Text>
       <View style={styles.stars} accessibilityRole="radiogroup" accessibilityLabel="Call rating">
@@ -71,7 +74,7 @@ export function CallFeedback({ sender }: { sender: ReturnType<typeof createFeedb
       {revealed && (
         <>
           <View style={styles.container} accessibilityLiveRegion="polite">
-            <Text style={[type.bodyEmphasis, { color: palette.textPrimary }]}>
+            <Text style={[type.bodyEmphasis, styles.centered, { color: palette.textPrimary }]}>
               What went wrong?
             </Text>
             <View style={styles.chips}>
@@ -121,7 +124,9 @@ const styles = StyleSheet.create({
   container: { gap: space.md, width: '100%' },
   stars: { flexDirection: 'row', justifyContent: 'center' },
   star: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm },
+  // The page is centred: its rating heading and follow-up question are too.
+  centered: { textAlign: 'center' },
   chip: {
     minHeight: 48,
     paddingHorizontal: space.md,
