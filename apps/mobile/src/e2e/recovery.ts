@@ -42,6 +42,8 @@ export const RECOVERY_COPY = {
     "This recovery key can't be opened here, so nothing was changed. Pair this phone with your computer instead.",
   removed:
     'This recovery key belongs to a phone that was removed from Private chats, so it no longer works. Pair this phone with your computer instead.',
+  noneTitle: 'No recovery key found',
+  none: "No recovery key was saved for this account, so there's nothing to restore. Pair this phone with your computer instead.",
   network: 'Twring could not reach the server. Check your connection and try again.',
   hasKey: 'This phone is already set up for private chats.',
   noDevice: 'Pair this phone with your computer first, then save a recovery key.',

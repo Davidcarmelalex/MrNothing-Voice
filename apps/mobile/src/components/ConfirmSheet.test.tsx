@@ -15,6 +15,7 @@ vi.mock('./Sheet', () => ({ Sheet: 'Sheet' }));
 vi.mock('./PrimaryButton', () => ({ PrimaryButton: 'PrimaryButton' }));
 vi.mock('./GhostButton', () => ({ GhostButton: 'GhostButton' }));
 vi.mock('./TextButton', () => ({ TextButton: 'TextButton' }));
+vi.mock('./ErrorNotice', () => ({ ErrorNotice: 'ErrorNotice' }));
 
 import { ConfirmSheet } from './ConfirmSheet';
 
@@ -65,4 +66,24 @@ it('stacks its buttons so 200% text never clips them', () => {
   const nodes = all((ConfirmSheet(base) as El).props.children);
   const actions = nodes.find((n) => n.props.testID === 'confirm-actions')!;
   expect(actions.props.style).toMatchObject({ flexDirection: 'column' });
+});
+
+it('shows an error above the buttons and keeps both buttons usable', () => {
+  const error = { message: 'Could not reach the server. Try again.', retryable: true };
+  const sheet = ConfirmSheet({ ...base, error }) as El;
+  expect(sheet.props.visible).toBe(true);
+  const nodes = all(sheet.props.children);
+  const notice = nodes.find((n) => n.type === 'ErrorNotice')!;
+  expect(notice.props.error).toBe(error);
+  const order = Children.toArray(sheet.props.children).map(
+    (c) => (c as El).props.testID ?? (c as El).type,
+  );
+  expect(order.indexOf('ErrorNotice')).toBeLessThan(order.indexOf('confirm-actions'));
+  expect(nodes.filter((n) => n.props.disabled === true)).toHaveLength(0);
+});
+
+it('shows no error notice by default', () => {
+  expect(all((ConfirmSheet(base) as El).props.children).some((n) => n.type === 'ErrorNotice')).toBe(
+    false,
+  );
 });
