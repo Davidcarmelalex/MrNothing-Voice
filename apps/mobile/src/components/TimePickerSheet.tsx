@@ -22,7 +22,7 @@ export function stepClock(value: string, unit: 'hour' | 'minute', direction: 1 |
   return clock(Math.floor(wrapped / 60), wrapped % 60);
 }
 
-function Stepper({
+export function Stepper({
   unit,
   value,
   onStep,
@@ -32,14 +32,21 @@ function Stepper({
   onStep: (direction: 1 | -1) => void;
 }) {
   const palette = usePalette();
+  const name = unit === 'hour' ? 'Hour' : 'Minute';
   return (
-    <View style={styles.stepper}>
-      <Text style={[type.caption, { color: palette.textSecondary }]}>
-        {unit === 'hour' ? 'Hour' : 'Minute'}
-      </Text>
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={name}
+      accessibilityValue={{ text: value }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) => onStep(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+      style={styles.stepper}
+    >
+      <Text style={[type.caption, { color: palette.textSecondary }]}>{name}</Text>
       <TextButton label="Later" accessibilityLabel={`Later ${unit}`} onPress={() => onStep(1)} />
       <Text
-        accessibilityLabel={`${unit}, ${value}`}
+        accessibilityLiveRegion="polite"
         style={[type.title, styles.digits, { color: palette.textPrimary }]}
       >
         {value}

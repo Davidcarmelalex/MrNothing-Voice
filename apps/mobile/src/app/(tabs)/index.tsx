@@ -268,6 +268,7 @@ export default function AgentsScreen() {
               </View>
             }
             title={CONNECT_ANOTHER}
+            titleLines={2}
             accessibilityLabel={CONNECT_ANOTHER}
             onPress={() => router.push('/connect')}
           />

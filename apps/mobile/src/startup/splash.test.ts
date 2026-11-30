@@ -27,6 +27,18 @@ describe('createSplashHandoff', () => {
     expect(calls).toEqual(['options', 'hide']);
   });
 
+  it('still hides when setting the exit options throws', () => {
+    const hide = vi.fn();
+    const h = createSplashHandoff({
+      hide,
+      setOptions: () => {
+        throw new Error('boom');
+      },
+    });
+    expect(() => h.ready()).not.toThrow();
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
   it('the safety cap hands off after 10 s if nothing else has', () => {
     const { h, hide } = handoff();
     let run: (() => void) | undefined;

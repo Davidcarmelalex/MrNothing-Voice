@@ -30,7 +30,11 @@ export function createSplashHandoff(deps: {
     ready() {
       if (done) return;
       done = true;
-      deps.setOptions(SPLASH_EXIT);
+      try {
+        deps.setOptions(SPLASH_EXIT);
+      } catch {
+        // A failed exit option must never keep the splash up.
+      }
       deps.hide();
     },
     hidden: () => done,

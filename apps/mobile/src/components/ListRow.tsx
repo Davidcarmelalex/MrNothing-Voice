@@ -14,6 +14,8 @@ import { radius, space, type, usePalette } from '@/theme/tokens';
 interface Props {
   avatar: ReactNode;
   title: string;
+  /** Lines the title may use; a name stays on one, an action label may take two. */
+  titleLines?: 1 | 2;
   titleTone?: 'primary' | 'secondary';
   meta?: string;
   metaTone?: 'tertiary' | 'accent';
@@ -35,6 +37,7 @@ interface Props {
 export function ListRow({
   avatar,
   title,
+  titleLines = 1,
   titleTone = 'primary',
   meta,
   metaTone = 'tertiary',
@@ -64,7 +67,7 @@ export function ListRow({
       <View style={styles.text}>
         <View style={styles.line}>
           <Text
-            numberOfLines={1}
+            numberOfLines={titleLines}
             style={[
               styles.title,
               { color: titleTone === 'primary' ? palette.textPrimary : palette.textSecondary },
@@ -87,7 +90,7 @@ export function ListRow({
         {(line !== undefined || showBadge) && (
           <View style={styles.line}>
             <Text
-              numberOfLines={1}
+              numberOfLines={2}
               style={[styles.sub, { color: lineColor }, lineTone === 'working' && styles.italic]}
             >
               {line ?? ''}
@@ -102,7 +105,7 @@ export function ListRow({
           </View>
         )}
         {line2 !== undefined && (
-          <Text numberOfLines={1} style={[type.caption, { color: palette.textTertiary }]}>
+          <Text numberOfLines={2} style={[type.caption, { color: palette.textTertiary }]}>
             {line2}
           </Text>
         )}

@@ -72,3 +72,34 @@ it('forwards the hint to a pressable row and a plain one', () => {
   expect(main(pressable).props.accessibilityHint).toBe('Calls back');
   expect(main(plain).props.accessibilityHint).toBe('Opens chat');
 });
+
+function texts(node: ReactNode, out: ReactElement<{ numberOfLines?: number }>[] = []) {
+  Children.forEach(node, (child) => {
+    if (!isValidElement(child)) return;
+    const el = child as ReactElement<{ numberOfLines?: number; children?: ReactNode }>;
+    if (el.props.numberOfLines !== undefined) out.push(el);
+    texts(el.props.children, out);
+  });
+  return out;
+}
+
+it('keeps the title on one line by default, lets the status lines wrap to two', () => {
+  const row = ListRow({
+    avatar: null,
+    title: 'Hermes',
+    line: 'Offline: check your computer is on',
+    line2: 'No answer',
+    accessibilityLabel: 'Hermes',
+  });
+  expect(texts(row).map((t) => t.props.numberOfLines)).toEqual([1, 2, 2]);
+});
+
+it('lets an action title take two lines with titleLines', () => {
+  const row = ListRow({
+    avatar: null,
+    title: 'Connect another agent',
+    titleLines: 2,
+    accessibilityLabel: 'x',
+  });
+  expect(texts(row)[0]?.props.numberOfLines).toBe(2);
+});
