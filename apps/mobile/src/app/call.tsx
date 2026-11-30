@@ -59,6 +59,7 @@ import {
 import { INTERRUPTION_NOTICE } from '@/call/call-interruption';
 import { callTitle, lostCall, RECONNECTING_DETAIL } from '@/call/live-copy';
 import { finishedActions, finishedCallExit, type FinishedAction } from '@/call/finished-actions';
+import { createFeedbackSender } from '@/call/feedback-draft';
 import { activeWave, hearingLabel, ringKey } from '@/call/portrait';
 import { callLook, waveIntensity } from '@/call/wave';
 import { ApprovalCard } from '@/components/ApprovalCard';
@@ -639,6 +640,7 @@ function FinishedCall({
   protocol,
   demo,
   leave,
+  onLeaveRef,
 }: {
   view: CallView;
   title: string;
@@ -650,8 +652,33 @@ function FinishedCall({
   demo: boolean;
   /** Leaves the finished call: back one step, or to Agents once the demo connected. */
   leave: () => void;
+  /** Lets the screen's hardware Back send the rating before it leaves. */
+  onLeaveRef: { current: (() => void) | undefined };
 }) {
   const { call } = view;
+  const callId = 'callId' in call ? call.callId : undefined;
+  const [sender] = useState(() =>
+    createFeedbackSender(async (body) => {
+      const api = twringApi();
+      if (api === undefined || callId === undefined) return;
+      await api.sendCallFeedback(callId, body);
+    }),
+  );
+  useEffect(() => {
+    onLeaveRef.current = () => sender.leave();
+    return () => {
+      onLeaveRef.current = undefined;
+    };
+  }, [onLeaveRef, sender]);
+  // Every way out sends the rating the person chose, once (nothing if they chose none).
+  const exit = () => {
+    sender.leave();
+    leave();
+  };
+  const again = () => {
+    sender.leave();
+    retry();
+  };
   const duration =
     view.connectedAt !== undefined && view.finishedAt !== undefined
       ? formatDuration(view.finishedAt - view.connectedAt)
@@ -687,16 +714,17 @@ function FinishedCall({
   });
   const run = (does: FinishedAction['does']) => {
     const fromFirstRun = demoFromFirstRun();
+    if (does === 'connect') sender.leave();
     if (does === 'connect' || does === 'close') clearDemoFromFirstRun();
     switch (does) {
       case 'settings':
         void Linking.openSettings();
         return;
       case 'retry':
-        retry();
+        again();
         return;
       case 'close':
-        leave();
+        exit();
         return;
       case 'connect':
         callController()?.reset();
@@ -712,7 +740,7 @@ function FinishedCall({
     // The rating note opens the keyboard: keep Send and Done above it, as the chat screen does.
     <KeyboardAvoidingView behavior="padding" style={styles.outcomeKeyboard}>
       <View style={styles.topBar}>
-        <CallBackButton onPress={leave} />
+        <CallBackButton onPress={exit} />
       </View>
       <ScrollView
         contentContainerStyle={styles.outcomeScrollContent}
@@ -772,18 +800,20 @@ function FinishedCall({
         </Animated.View>
         {!demo && (
           <>
-            <RingMeWhenDone
-              key={('callId' in call ? call.callId : undefined) ?? 'none'}
-              call={call}
-              connectedAt={view.connectedAt}
-              agent={agent}
-            />
-            <TranscriptToChat
-              key={`transcript-${('callId' in call ? call.callId : undefined) ?? 'none'}`}
-              call={call}
-              connectedAt={view.connectedAt}
-              agent={agent}
-            />
+            <View style={styles.switchRow}>
+              <RingMeWhenDone
+                key={('callId' in call ? call.callId : undefined) ?? 'none'}
+                call={call}
+                connectedAt={view.connectedAt}
+                agent={agent}
+              />
+              <TranscriptToChat
+                key={`transcript-${('callId' in call ? call.callId : undefined) ?? 'none'}`}
+                call={call}
+                connectedAt={view.connectedAt}
+                agent={agent}
+              />
+            </View>
           </>
         )}
         {(call.status === 'ENDED' || call.status === 'FAILED') &&
@@ -791,7 +821,7 @@ function FinishedCall({
           view.connectedAt !== undefined &&
           view.finishedAt !== undefined &&
           view.finishedAt - view.connectedAt >= 5_000 && (
-            <CallFeedback key={call.callId} callId={call.callId} />
+            <CallFeedback key={call.callId} sender={sender} />
           )}
       </ScrollView>
       <View style={styles.actions}>
@@ -838,6 +868,7 @@ export default function CallScreen() {
   const retry = () =>
     void callController()?.start(agentId !== undefined ? { agent_id: agentId } : {}, title);
 
+  const onLeaveRef = useRef<(() => void) | undefined>(undefined);
   const demo = agentId === DEMO_AGENT_ID;
   const leave =
     finishedCallExit({ demo, connected: view.connectedAt !== undefined }) === 'agents'
@@ -850,6 +881,7 @@ export default function CallScreen() {
         minimize();
         return true;
       }
+      onLeaveRef.current?.();
       leave();
       return true;
     });
@@ -885,6 +917,7 @@ export default function CallScreen() {
           protocol={agent?.id === agentId ? agent?.protocol : undefined}
           demo={demo}
           leave={leave}
+          onLeaveRef={onLeaveRef}
         />
       )}
     </CallScreenFrame>
@@ -976,6 +1009,7 @@ const styles = StyleSheet.create({
     gap: space.lg,
     paddingVertical: space.lg,
   },
+  switchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, justifyContent: 'center' },
   outcomeContent: { width: '100%', alignItems: 'center' },
   outcomeAgent: { color: palette.textTertiary, letterSpacing: 1.6 },
   outcomeWave: { width: '100%', height: 40, marginTop: 26, marginBottom: 22 },
