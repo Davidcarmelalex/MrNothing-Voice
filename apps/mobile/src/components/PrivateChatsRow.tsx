@@ -15,10 +15,9 @@ import {
   showPrivateRow,
   turnOnPrivate,
 } from '@/e2e/private-state';
-import { privateAvailability } from '@/e2e/private-availability';
+import { usePrivateAvailability } from '@/e2e/use-private-availability';
 import { playCallFeedback } from '@/platform/haptics';
-import { activeServerUrl } from '@/servers/active';
-import { currentScope, privateKeychain } from '@/threads/chats';
+import { privateKeychain } from '@/threads/chats';
 import { type, usePalette } from '@/theme/tokens';
 
 /**
@@ -44,10 +43,7 @@ export function PrivateChatsRow({
   onTurnedOn: () => void;
 }) {
   const palette = usePalette();
-  const availabilityKey = `${activeServerUrl()}|${currentScope() ?? ''}`;
-  const [available, setAvailable] = useState(
-    () => privateAvailability.peek(availabilityKey) === 'on',
-  );
+  const available = usePrivateAvailability(ask);
   const [trusted, setTrusted] = useState<TrustedDevice[]>([]);
   // Back from pairing: the question opens at once.
   const [visible, setVisible] = useState(ask && !isPrivate);
@@ -56,14 +52,6 @@ export function PrivateChatsRow({
 
   useEffect(() => {
     let current = true;
-    const api = twringApi();
-    if (api?.privateChatsStatus !== undefined)
-      void privateAvailability
-        .ask(availabilityKey, () => api.privateChatsStatus!())
-        .then((status) => {
-          // Unknown (offline, a server error) reads as off for now and is asked again later.
-          if (current) setAvailable(status === 'on');
-        });
     void loadTrusted(privateKeychain())
       .then((found) => {
         if (current) setTrusted(found);
@@ -72,7 +60,7 @@ export function PrivateChatsRow({
     return () => {
       current = false;
     };
-  }, [ask, availabilityKey]);
+  }, [ask]);
 
   if (!showPrivateRow({ available, agent })) return null;
   const copy = confirmPrivateCopy(agent.name);
