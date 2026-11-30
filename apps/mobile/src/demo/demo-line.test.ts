@@ -1,7 +1,7 @@
 import type { MeUsageResponse } from '@twring/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createDemoLine, demoExhausted, demoOff } from './demo-line';
+import { createDemoLine, demoExhausted, demoOff, type DemoLineDeps } from './demo-line';
 
 const usage = (demo?: MeUsageResponse['demo']): MeUsageResponse => ({
   day: '2026-11-30',
@@ -87,5 +87,114 @@ describe('demo line store', () => {
     expect(store.state).toMatchObject({ resetsAt });
     store.markUnavailable();
     expect(demoOff(store.state)).toBe(true);
+  });
+});
+
+describe('demo line store over time', () => {
+  function clock() {
+    let now = Date.parse('2026-11-30T10:00:00Z');
+    const timers: { fn: () => void; at: number; id: number }[] = [];
+    let ids = 0;
+    const remembered: boolean[] = [];
+    const deps: DemoLineDeps = {
+      now: () => now,
+      setTimer: (fn, ms) => {
+        const id = ++ids;
+        timers.push({ fn, at: now + ms, id });
+        return id;
+      },
+      clearTimer: (id) => {
+        const i = timers.findIndex((t) => t.id === id);
+        if (i >= 0) timers.splice(i, 1);
+      },
+      remember: (enabled) => remembered.push(enabled),
+    };
+    return {
+      deps,
+      timers,
+      remembered,
+      advance(ms: number) {
+        now += ms;
+        for (const t of timers.filter((x) => x.at <= now)) {
+          timers.splice(timers.indexOf(t), 1);
+          t.fn();
+        }
+      },
+      now: () => now,
+    };
+  }
+
+  it('is not exhausted once the reset time has passed, and flips by itself', () => {
+    const c = clock();
+    const store = createDemoLine(c.deps);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.markExhausted(new Date(c.now() + 60_000));
+    expect(demoExhausted(store.state, c.now())).toBe(true);
+    expect(c.timers).toHaveLength(1);
+    c.advance(61_000);
+    expect(demoExhausted(store.state, c.now())).toBe(false);
+    expect(store.state).toMatchObject({ enabled: true, callsUsed: 0 });
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(
+      demoExhausted(
+        { enabled: true, callsUsed: 3, callsAllowed: 3, resetsAt: new Date(c.now() - 1) },
+        c.now(),
+      ),
+    ).toBe(false);
+  });
+
+  it('clears the timer on reset', () => {
+    const c = clock();
+    const store = createDemoLine(c.deps);
+    store.markExhausted(new Date(c.now() + 60_000));
+    store.reset();
+    expect(c.timers).toHaveLength(0);
+    expect(store.state).toBe('unknown');
+  });
+
+  it('ignores a load that started before a refusal or reset', async () => {
+    const c = clock();
+    const store = createDemoLine(c.deps);
+    let finish: (u: MeUsageResponse) => void = () => undefined;
+    const pending = store.load({ usage: () => new Promise((resolve) => (finish = resolve)) });
+    store.markUnavailable();
+    finish(usage({ enabled: true, calls_used: 0, calls_allowed: 3, resets_at: RESET }));
+    await pending;
+    expect(demoOff(store.state)).toBe(true);
+    const second = store.load({ usage: () => new Promise((resolve) => (finish = resolve)) });
+    store.reset();
+    finish(usage({ enabled: true, calls_used: 0, calls_allowed: 3, resets_at: RESET }));
+    await second;
+    expect(store.state).toBe('unknown');
+  });
+
+  it('uses the server number, else the built-in 3', () => {
+    const store = createDemoLine(clock().deps);
+    store.markExhausted(undefined);
+    expect(store.callsAllowed).toBe(3);
+    const other = createDemoLine(clock().deps);
+    other.reset();
+    expect(other.callsAllowed).toBe(3);
+  });
+
+  it('remembers the flag and offers the demo from it before usage loads', async () => {
+    const c = clock();
+    const store = createDemoLine(c.deps);
+    expect(store.welcomeOn).toBe(true);
+    store.hydrate(false);
+    expect(store.welcomeOn).toBe(false);
+    await store.load({
+      usage: () =>
+        Promise.resolve(
+          usage({ enabled: true, calls_used: 0, calls_allowed: 3, resets_at: RESET }),
+        ),
+    });
+    expect(store.welcomeOn).toBe(true);
+    expect(c.remembered).toEqual([true]);
+    store.reset();
+    expect(store.welcomeOn).toBe(true);
+    store.markUnavailable();
+    expect(c.remembered).toEqual([true, false]);
   });
 });

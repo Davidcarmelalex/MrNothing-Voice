@@ -1,6 +1,5 @@
+import { DEMO_CALLS_PER_DAY, type MeUsageResponse } from '@twring/contracts';
 import { useSyncExternalStore } from 'react';
-
-import type { MeUsageResponse } from '@twring/contracts';
 
 /**
  * What the phone knows about the built-in demo line. `unknown` (usage not loaded) is treated as
@@ -21,29 +20,82 @@ export function demoOff(state: DemoLineState): boolean {
   return state !== 'unknown' && !state.enabled;
 }
 
-/** Today's demo calls are used up. */
-export function demoExhausted(state: DemoLineState): boolean {
+/** Today's demo calls are used up, and the reset time (if known) has not passed. */
+export function demoExhausted(state: DemoLineState, now: number = Date.now()): boolean {
   return (
     state !== 'unknown' &&
     state.enabled &&
     state.callsUsed !== undefined &&
     state.callsAllowed !== undefined &&
-    state.callsUsed >= state.callsAllowed
+    state.callsUsed >= state.callsAllowed &&
+    (state.resetsAt === undefined || state.resetsAt.getTime() > now)
   );
 }
 
 type UsageSource = { usage(signal?: AbortSignal): Promise<MeUsageResponse> };
 
-export function createDemoLine() {
+export interface DemoLineDeps {
+  now: () => number;
+  setTimer: (fn: () => void, ms: number) => unknown;
+  clearTimer: (handle: unknown) => void;
+  /** Remembers the last-known `enabled` flag across launches. */
+  remember?: (enabled: boolean) => void;
+}
+
+/** Longest timer a phone can hold (a 32-bit millisecond count). */
+const MAX_TIMER_MS = 2_147_483_647;
+
+const systemDeps: DemoLineDeps = {
+  now: () => Date.now(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+export function createDemoLine(deps: DemoLineDeps = systemDeps) {
   let state: DemoLineState = 'unknown';
+  /** The last `enabled` value seen (this launch or an earlier one); undefined on a first install. */
+  let lastEnabled: boolean | undefined;
+  /** Bumped by every change that makes an in-flight load stale. */
+  let generation = 0;
+  let timer: unknown;
+  let remember = deps.remember;
   const listeners = new Set<() => void>();
+
+  const clearExpiry = () => {
+    if (timer !== undefined) deps.clearTimer(timer);
+    timer = undefined;
+  };
   const set = (next: DemoLineState) => {
     state = next;
+    clearExpiry();
+    if (next !== 'unknown') {
+      lastEnabled = next.enabled;
+      if (demoExhausted(next, deps.now()) && next.resetsAt !== undefined) {
+        const wait = next.resetsAt.getTime() - deps.now();
+        if (wait <= MAX_TIMER_MS) {
+          // The new day starts the counts again: the row flips by itself.
+          timer = deps.setTimer(() => {
+            timer = undefined;
+            generation += 1;
+            set({ enabled: true, callsUsed: 0, callsAllowed: next.callsAllowed });
+          }, wait);
+        }
+      }
+    }
     listeners.forEach((listener) => listener());
   };
   return {
     get state(): DemoLineState {
       return state;
+    },
+    /** Calls allowed a day, as the server last said, else the built-in number. */
+    get callsAllowed(): number {
+      return (typeof state === 'string' ? undefined : state.callsAllowed) ?? DEMO_CALLS_PER_DAY;
+    },
+    /** Whether Welcome offers the demo: known state first, then the last launch's, else yes. */
+    get welcomeOn(): boolean {
+      if (state !== 'unknown') return state.enabled;
+      return lastEnabled ?? true;
     },
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
@@ -51,10 +103,11 @@ export function createDemoLine() {
     },
     /** Reads the usage `demo` block; a failed read keeps what is known. */
     async load(api: UsageSource, signal?: AbortSignal): Promise<void> {
+      const started = generation;
       try {
         const usage = await api.usage(signal);
-        if (signal?.aborted) return;
-        set(
+        if (signal?.aborted || started !== generation) return;
+        const next: DemoLineState =
           usage.demo === undefined
             ? { enabled: true }
             : {
@@ -62,24 +115,39 @@ export function createDemoLine() {
                 callsUsed: usage.demo.calls_used,
                 callsAllowed: usage.demo.calls_allowed,
                 resetsAt: new Date(usage.demo.resets_at),
-              },
-        );
+              };
+        set(next);
+        remember?.(next.enabled);
       } catch {
         // Offline or refused: the row stays as it was.
       }
     },
     /** A call was refused with `demo_unavailable`. */
     markUnavailable(): void {
+      generation += 1;
       set({ enabled: false });
+      remember?.(false);
     },
     /** A call was refused with `demo_limit_reached`. */
     markExhausted(resetsAt: Date | undefined): void {
-      const allowed = typeof state === 'string' ? undefined : state.callsAllowed;
-      set({ enabled: true, callsUsed: allowed ?? 3, callsAllowed: allowed ?? 3, resetsAt });
+      generation += 1;
+      const allowed = typeof state === 'string' ? undefined : (state.callsAllowed ?? undefined);
+      const calls = allowed ?? DEMO_CALLS_PER_DAY;
+      set({ enabled: true, callsUsed: calls, callsAllowed: calls, resetsAt });
     },
-    /** Test seam. */
+    /** Another account or server: forget this one's counts (the remembered flag stays). */
     reset(): void {
+      generation += 1;
       set('unknown');
+    },
+    /** Where the last-known `enabled` flag is kept across launches. */
+    setRemember(fn: (enabled: boolean) => void): void {
+      remember = fn;
+    },
+    /** Startup: the flag remembered by an earlier launch, unless this launch already learned it. */
+    hydrate(enabled: boolean): void {
+      lastEnabled ??= enabled;
+      listeners.forEach((listener) => listener());
     },
   };
 }
@@ -90,5 +158,13 @@ export function useDemoLine(): DemoLineState {
   return useSyncExternalStore(
     (listener) => demoLine.subscribe(listener),
     () => demoLine.state,
+  );
+}
+
+/** Whether Welcome shows "Hear a demo first": from the remembered flag, so it never blinks. */
+export function useDemoWelcomeOn(): boolean {
+  return useSyncExternalStore(
+    (listener) => demoLine.subscribe(listener),
+    () => demoLine.welcomeOn,
   );
 }

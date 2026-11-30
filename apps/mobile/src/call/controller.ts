@@ -449,7 +449,7 @@ export class CallController {
               : code === 'SERVICE_BUSY'
                 ? serviceBusyMessage(error.resetsAt)
                 : code === 'DEMO_LIMIT_REACHED'
-                  ? demoLimitMessage(error.resetsAt)
+                  ? demoLimitMessage(error.resetsAt, new Date(), undefined, demoLine.callsAllowed)
                   : code === 'SPEECH_KEY_REFUSED'
                     ? (error.serverMessage ??
                       "Couldn't read your saved voice account key. Add it again in Settings.")

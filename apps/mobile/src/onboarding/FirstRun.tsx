@@ -12,7 +12,8 @@ import { Screen } from '@/components/Screen';
 import { SignatureLine } from '@/components/SignatureLine';
 import { StepHeader } from '@/components/StepHeader';
 import { TextButton } from '@/components/TextButton';
-import { demoLine, demoOff, useDemoLine } from '@/demo/demo-line';
+import '@/demo/demo-line-wiring';
+import { demoLine, useDemoWelcomeOn } from '@/demo/demo-line';
 import type { ReadinessId, ReadinessRow } from '@/ring/readiness';
 import { useReadiness } from '@/ring/use-readiness';
 import { space, type, usePalette } from '@/theme/tokens';
@@ -96,7 +97,7 @@ export function RingStepPage({
 
 /** First run (spec 5.3): Welcome, then Step 1 of 3, then the demo or Connect (Step 2 of 3). */
 export function FirstRun() {
-  const demo = useDemoLine();
+  const demoOn = useDemoWelcomeOn();
   const auth = useAuth();
   const userId = firstRunUser(auth);
   // R1: the connect screens Back to `/onboarding?step=ring`, which opens straight at Step 1.
@@ -127,7 +128,7 @@ export function FirstRun() {
       <WelcomePage
         onConnect={() => setPath('connect')}
         onDemo={() => setPath('demo')}
-        demoOn={!demoOff(demo)}
+        demoOn={demoOn}
         onLater={() => {
           if (userId !== undefined) rememberOnboardingSeen(userId);
           router.replace('/');

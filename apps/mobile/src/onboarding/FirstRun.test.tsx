@@ -33,11 +33,11 @@ vi.mock('@/components/TextButton', () => ({ TextButton: 'TextButton' }));
 vi.mock('@/components/StepHeader', () => ({ StepHeader: 'StepHeader' }));
 vi.mock('@/components/ReadinessChecklist', () => ({ ReadinessChecklist: 'ReadinessChecklist' }));
 vi.mock('@/ring/use-readiness', () => ({ useReadiness: () => ({ rows: [], fix: vi.fn() }) }));
+vi.mock('@/demo/demo-line-wiring', () => ({}));
 vi.mock('@/api', () => ({ twringApi: () => undefined }));
 vi.mock('@/demo/demo-line', () => ({
   demoLine: { load: vi.fn() },
-  demoOff: (state: unknown) => state === 'off',
-  useDemoLine: () => 'unknown',
+  useDemoWelcomeOn: () => true,
 }));
 vi.mock('@/call/start', () => ({ startCall: vi.fn() }));
 vi.mock('@/auth', () => ({ useAuth: () => ({ status: 'signed_in', userId: 'u1' }) }));

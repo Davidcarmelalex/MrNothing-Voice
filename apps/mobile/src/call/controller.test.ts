@@ -793,7 +793,7 @@ describe('CallController failures', () => {
     void ctx.controller.start();
     await settle();
     ctx.create.reject(
-      new CallApiError('http', 'demo_limit_reached', 'r', new Date('2026-10-01T00:00:00Z')),
+      new CallApiError('http', 'demo_limit_reached', 'r', new Date(Date.now() + 3_600_000)),
     );
     await settle();
     expect(demoExhausted(demoLine.state)).toBe(true);

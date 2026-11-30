@@ -1,4 +1,4 @@
-import type { MeUsageResponse } from '@twring/contracts';
+import { DEMO_CALLS_PER_DAY, type MeUsageResponse } from '@twring/contracts';
 
 /** Formats a clock time in the phone's locale, e.g. "5:30 AM". Injectable for tests. */
 export type TimeFormatter = (date: Date) => string;
@@ -67,8 +67,14 @@ export function demoLimitMessage(
   resetsAt: Date | undefined,
   now: Date = new Date(),
   format: TimeFormatter = localTime,
+  callsAllowed: number = DEMO_CALLS_PER_DAY,
 ): string {
-  return `You've used today's 3 demo calls. They're back ${demoBackPhrase(resetsAt, now, format)}.`;
+  return `You've used today's ${callsAllowed} demo calls. They're back ${demoBackPhrase(resetsAt, now, format)}.`;
+}
+
+/** The screen reader label of the Agents demo row once today's demo calls are used up. */
+export function demoExhaustedA11yLabel(when: string): string {
+  return `Twring demo. Demo calls are back ${when}. Connect your own agent.`;
 }
 
 /** What the phone says when the demo line is switched off (`demo_unavailable`). */

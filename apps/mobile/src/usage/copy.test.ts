@@ -8,6 +8,7 @@ import { callError } from '../call/controller';
 import {
   dailyLimitMessage,
   DEMO_UNAVAILABLE_MESSAGE,
+  demoExhaustedA11yLabel,
   demoBackPhrase,
   demoLimitMessage,
   nextUtcMidnight,
@@ -107,6 +108,15 @@ describe('demo line copy', () => {
     );
     expect(DEMO_UNAVAILABLE_MESSAGE).toBe(
       "The demo line isn't available right now. Connect your own agent to keep talking.",
+    );
+  });
+
+  it('labels the exhausted row for a screen reader', () => {
+    expect(demoExhaustedA11yLabel('tomorrow at 5:30 am')).toBe(
+      'Twring demo. Demo calls are back tomorrow at 5:30 am. Connect your own agent.',
+    );
+    expect(demoLimitMessage(undefined, now, lower, 5)).toBe(
+      "You've used today's 5 demo calls. They're back tomorrow.",
     );
   });
 });
