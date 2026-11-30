@@ -232,4 +232,31 @@ describe('starting a voice note (TWRING-APP-8)', () => {
     await flush();
     expect(mocks.record).toHaveBeenCalledOnce();
   });
+
+  it('leaving while the recorder prepares releases it, and the next tap records', async () => {
+    let prepared = false;
+    mocks.prepare.mockImplementation(async () => {
+      await flush();
+      if (prepared) throw new Error('AudioRecorder has already been prepared.');
+      prepared = true;
+      if (mocks.record.mock.calls.length === 0 && mocks.stop.mock.calls.length === 0)
+        mocks.focus?.()?.();
+    });
+    mocks.stop.mockImplementation(() => {
+      prepared = false;
+      return Promise.resolve();
+    });
+    mic(render(false))();
+    await flush();
+    await flush();
+    await flush();
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.stop).toHaveBeenCalledOnce();
+    expect(noteOf(render(false))).toEqual([]);
+    mic(render(false))();
+    await flush();
+    await flush();
+    await flush();
+    expect(mocks.record).toHaveBeenCalledOnce();
+  });
 });
