@@ -67,6 +67,7 @@ class CordCallServiceModule : Module() {
 
     OnActivityDestroys {
       screenActivity?.let { clearCallScreen(it) }
+      secureActivity = null
     }
 
     Function("setCallScreen") { active: Boolean ->
@@ -260,7 +261,6 @@ class CordCallServiceModule : Module() {
         if (secureActivity === activity) secureActivity = null
       }
     }
-  }
   }
 
   private fun applyCallScreen(activity: Activity) {
