@@ -6,7 +6,7 @@ Updated 2 December 2026 IST
 
 | Phase | Weight | Earned | Evidence |
 | --- | ---: | ---: | --- |
-| Source audit and fork | 10% | 9% | Fork, frozen install, type checking, workspace tests and gateway smoke verified. Lint rerun pending. |
+| Source audit and fork | 10% | 9% | Fork, frozen install, type checking, 8,102 workspace tests, lint checks and gateway smoke verified. Detailed dependency and external-service audit remains open. |
 | Rebranding | 15% | 3% | Native product name, application IDs, launcher and splash artwork committed on the mobile identity branch. |
 | Independent infrastructure | 20% | 0% | Host and DNS inspected. Deployment pending. |
 | Agent integration | 20% | 0% | Connector and adapter inventory started. Pairing pending for all four agents. |
@@ -22,7 +22,7 @@ Updated 2 December 2026 IST
 - Components include the Expo app, gateway, relay, computer connector, website, self-host kit, Supabase migrations, Hermes plugin, agent skill, adapter package, shared contracts and push package.
 - `LICENSING.md` identifies the AGPL-3.0-only paths, Apache-2.0 components and SIL OFL fonts. Preserve notices, provide corresponding-source access for covered modified network services, and replace Twring product marks in distributed builds.
 - The frozen install passed across 12 workspaces with Node 24.22.3 and pnpm 11.17.0.
-- Parallel type checking reached the initial memory limit. Serial type checking across 11 packages passed. The gateway built, and both development health checks returned HTTP 200. The initial test and lint run hit a read-only temp directory and the V8 heap limit. Workspace test retry passed with a writable temp directory. The lint retry uses a larger heap.
+- Parallel type checking reached the initial memory limit. Serial type checking across 11 packages passed. The gateway built, and both development health checks returned HTTP 200. The initial test and lint run hit a read-only temp directory and the V8 heap limit. Workspace test retry passed 8,102 tests across 10 package suites with a writable temp directory. ESLint passed with a larger heap. The two remaining lint scripts passed after restoring Git metadata to the isolated baseline. Live media, push and agent pairing were outside the development smoke test.
 
 ## Deployment and release gates
 
