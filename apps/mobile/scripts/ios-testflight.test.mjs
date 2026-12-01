@@ -104,7 +104,7 @@ describe('ios-testflight.sh check-env', () => {
   itRunsScript('names the production app it builds by default', () => {
     const { status, stdout } = run(ALL);
     expect(status).toBe(0);
-    expect(stdout).toContain('production app (com.twring.app,');
+    expect(stdout).toContain('production app (tech.mrnothing.voice,');
   });
 
   itRunsScript('refuses an unknown app variant', () => {
@@ -136,7 +136,7 @@ describe('ios-testflight.sh check-env for the staging app', () => {
     const { status, stdout } = run(STAGING);
     expect(status).toBe(0);
     expect(stdout).toContain(
-      'staging app (com.twring.app.staging, App Store Connect app 6999999999)',
+      'staging app (tech.mrnothing.voice.staging, App Store Connect app 6999999999)',
     );
   });
 
@@ -154,7 +154,7 @@ describe('ios-testflight.sh check-env for the staging app', () => {
   });
 
   itRunsScript('refuses an App Store Connect app id that is not a number', () => {
-    const { status, stderr } = run({ ...STAGING, STAGING_ASC_APP_ID: 'com.twring.app.staging' });
+    const { status, stderr } = run({ ...STAGING, STAGING_ASC_APP_ID: 'tech.mrnothing.voice.staging' });
     expect(status).toBe(1);
     expect(stderr).toContain('STAGING_ASC_APP_ID');
   });

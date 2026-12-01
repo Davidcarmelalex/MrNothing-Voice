@@ -17,6 +17,21 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+describe('Mr Nothing Voice application identity', () => {
+  it.each([
+    ['production', '', ''],
+    ['staging', '.staging', ' Staging'],
+    ['development', '.dev', ' Dev'],
+  ])('%s has its own Android and iOS application IDs', async (variant, idSuffix, nameSuffix) => {
+    vi.stubEnv('CORD_APP_NAME', '');
+    const config = await configFor(variant);
+    expect(config.name).toBe(`Mr Nothing Voice${nameSuffix}`);
+    expect(config.slug).toBe('mr-nothing-voice');
+    expect(config.android?.package).toBe(`tech.mrnothing.voice${idSuffix}`);
+    expect(config.ios?.bundleIdentifier).toBe(`tech.mrnothing.voice${idSuffix}`);
+  });
+});
+
 describe('app config signing', () => {
   it('production release builds get the fail-closed upload-key signing', async () => {
     expect(signsBuildGradle(await configFor('production'))).toBe(true);

@@ -10,14 +10,14 @@ VARIANT="${APP_VARIANT:-production}"
 case "$VARIANT" in
   production)
     APP_ID=6824735840
-    BUNDLE_ID=com.twring.app
+    BUNDLE_ID=tech.mrnothing.voice
     PROFILE_SECRET=IOS_APPSTORE_PROFILE_BASE64
     NSE_PROFILE_SECRET=IOS_APPSTORE_NSE_PROFILE_BASE64
     ;;
   staging)
     # The testflight environment's STAGING_ASC_APP_ID variable (the app's Apple ID).
     APP_ID="${STAGING_ASC_APP_ID:-}"
-    BUNDLE_ID=com.twring.app.staging
+    BUNDLE_ID=tech.mrnothing.voice.staging
     PROFILE_SECRET=IOS_STAGING_APPSTORE_PROFILE_BASE64
     NSE_PROFILE_SECRET=IOS_STAGING_APPSTORE_NSE_PROFILE_BASE64
     ;;

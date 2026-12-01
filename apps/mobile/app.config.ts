@@ -4,11 +4,8 @@ import withIncomingCalls from './plugins/withIncomingCalls.ts';
 import withNotificationService from './plugins/withNotificationService.ts';
 import withReleaseSigning from './plugins/withReleaseSigning.ts';
 
-/**
- * The user-visible app name: Twring. CORD was the project codename; live IDs below (schemes, slug) still use it.
- * Change it here (or set CORD_APP_NAME at build time). Dev/staging append a suffix. (Twring's operations notes, private).
- */
-const BRAND_NAME = process.env.CORD_APP_NAME?.trim() || 'Twring';
+/** Development and staging append a suffix to the product name. */
+const BRAND_NAME = process.env.CORD_APP_NAME?.trim() || 'Mr Nothing Voice';
 
 /** Semver shown to users. Bump for each store release. */
 const VERSION_NAME = '0.1.0';
@@ -44,7 +41,7 @@ const MICROPHONE_USAGE = `${BRAND_NAME} uses the microphone so you can talk to y
 const CAMERA_USAGE = `${BRAND_NAME} uses the camera to scan a link code or take a photo to send to your agent.`;
 
 // Permanent once uploaded to Play: a package ID can never change or be reused (Twring's operations notes, private).
-const BASE_ID = 'com.twring.app';
+const BASE_ID = 'tech.mrnothing.voice';
 
 const identity: Record<AppVariant, { name: string; id: string; scheme: string }> = {
   development: { name: `${BRAND_NAME} Dev`, id: `${BASE_ID}.dev`, scheme: 'cord-dev' },
@@ -110,7 +107,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const expoConfig: ExpoConfig = {
     ...config,
     name,
-    slug: 'cord',
+    slug: 'mr-nothing-voice',
     version: VERSION_NAME,
     orientation: 'portrait',
     icon: './assets/images/icon.png',

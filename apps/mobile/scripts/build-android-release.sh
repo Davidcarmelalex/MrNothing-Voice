@@ -45,10 +45,10 @@ case "$TARGET" in
     [ -f "$CORD_UPLOAD_STORE_FILE" ] || die "CORD_UPLOAD_STORE_FILE does not point to a file."
     # Without Firebase the app installs and calls out, but agents can never ring it: refuse.
     [ -n "${CORD_GOOGLE_SERVICES_FILE:-}" ] ||
-      die "set CORD_GOOGLE_SERVICES_FILE (google-services.json with com.twring.app); without it agents can't ring the app."
+      die "set CORD_GOOGLE_SERVICES_FILE (google-services.json with tech.mrnothing.voice); without it agents can't ring the app."
     [ -f "$CORD_GOOGLE_SERVICES_FILE" ] || die "CORD_GOOGLE_SERVICES_FILE does not point to a file."
-    grep -q '"package_name": *"com.twring.app"' "$CORD_GOOGLE_SERVICES_FILE" ||
-      die "$CORD_GOOGLE_SERVICES_FILE has no Android client for com.twring.app."
+    grep -q '"package_name": *"tech.mrnothing.voice"' "$CORD_GOOGLE_SERVICES_FILE" ||
+      die "$CORD_GOOGLE_SERVICES_FILE has no Android client for tech.mrnothing.voice."
     if [ "$TARGET" = production-apk ]; then
       GRADLE_TASK=':app:assembleRelease'
       ARTIFACT=android/app/build/outputs/apk/release/app-release.apk
