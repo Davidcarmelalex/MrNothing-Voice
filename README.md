@@ -8,6 +8,21 @@
 <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-8a8a94?style=flat-square"></a>
 </p>
 
+<!-- ascii-brand -->
+```text
+ __  __ ____  _   _
+|  \/  |  _ \| \ | |
+| |\/| | |_) |  \| |
+| |  | |  _ <| |\  |
+|_|  |_|_| \_\_| \_|
+
+┌───────────────────┐
+│  MrNothing-Voice  │
+└───────────────────┘
+by the swarm · mrnothing.tech/token · base 8453
+```
+<!-- /ascii-brand -->
+
 ## What this is
 
 Independently branded human↔agent voice platform.
