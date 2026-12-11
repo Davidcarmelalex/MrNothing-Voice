@@ -1,7 +1,19 @@
-# Security
+# Security policy
 
-Please report security problems privately to **support@twring.com** with "Security" in the subject. Do not open a public issue.
+MRN is deployed and immutable at `0xbd4dbDC7Fbb67120299aA610E1f38db3B7ECab02` on Base (8453).
+Supply is fixed, there is no owner and no mint path, so contract-level issues cannot be patched in place.
 
-Tell us what you found, how to reproduce it, and what it affects. We reply within 2 working days and keep you posted until it is fixed. We credit reporters who want it once a fix is out.
+## Reporting
 
-Supported: the latest release of the app, the hosted service at twring.com, and the latest self-host image.
+Open a private advisory (Security → Advisories) or an issue titled `security:` with reproduction steps and the affected commit.
+
+## Scope
+
+In scope: contract interactions, the swap page (router calldata, slippage and min-out handling), wallet clients, the public market API.
+Out of scope: third-party RPC, explorer or aggregator outages; the thinness of the pool (documented, not a bug).
+
+## Standing facts
+
+- **No third-party audit has been performed.** Source verification only proves the code can be read.
+- LP tokens are unlocked and held by the operations wallet.
+- 99.34% of supply sits in two controlled wallets.
